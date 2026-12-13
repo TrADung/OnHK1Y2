@@ -2,49 +2,35 @@
 <html lang="vi">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0" />
-  <title>OnHK1Y2 AI — Cổng Lập Lộ Trình & Ôn Thi Thông Minh Từ PDF</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OnHK1Y2 — Cổng Ôn Thi &amp; Lộ Trình Học Tập</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
   <link rel="stylesheet" href="styles.css" />
-  <!-- PDF.js for client-side PDF parsing -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 </head>
 <body>
   <div class="bg-orb orb-1"></div>
   <div class="bg-orb orb-2"></div>
 
-  <!-- STICKY LIQUID GLASS NAVBAR -->
+  <!-- STICKY LIQUID GLASS NAVBAR (GIỮ NGUYÊN THIẾT KẾ BẢN 1) -->
   <header class="glass-nav">
     <div class="nav-inner">
-      <div class="brand" onclick="switchTab('upload')" style="cursor:pointer;">
-        <div class="brand-icon"><i class="fa-solid fa-wand-magic-sparkles"></i></div>
+      <div class="brand">
+        <div class="brand-icon"><i class="fa-solid fa-graduation-cap"></i></div>
         <div>
-          <h1>OnHK1Y2 <span class="badge-vercel">AI PDF Agent</span></h1>
-          <p class="subtitle">Tải PDF tài liệu • Tự động vạch lộ trình &amp; Ngân hàng đề</p>
+          <h1>OnHK1Y2 <span class="badge-vercel">Vercel Ready</span></h1>
+          <p class="subtitle">Lộ trình ôn tập &amp; Ngân hàng câu hỏi tự động từ PDF</p>
         </div>
       </div>
 
-      <div class="nav-actions">
-        <button class="icon-action-btn" onclick="exportWorkspaceJSON()" title="Xuất dữ liệu ra file JSON để chuyển sang điện thoại">
-          <i class="fa-solid fa-download"></i> <span>Xuất JSON</span>
-        </button>
-        <label class="icon-action-btn" title="Nhập file JSON đã xuất từ máy khác">
-          <i class="fa-solid fa-upload"></i> <span>Nhập JSON</span>
-          <input type="file" id="importJsonInput" accept=".json" hidden onchange="importWorkspaceJSON(event)" />
-        </label>
-      </div>
-    </div>
-
-    <!-- DYNAMIC NAVIGATION BAR -->
-    <div class="nav-tabs-wrap">
       <nav class="nav-tabs" id="mainNav">
-        <button class="nav-btn active" data-tab="upload"><i class="fa-solid fa-file-pdf"></i> Tải PDF &amp; Tạo Lộ Trình</button>
-        <button class="nav-btn" data-tab="roadmap"><i class="fa-solid fa-calendar-check"></i> Lộ Trình &amp; Lịch Thi</button>
-        <span id="dynamicSubjectTabs" class="dynamic-tabs-group"></span>
+        <button class="nav-btn active" data-tab="roadmap"><i class="fa-solid fa-calendar-check"></i> Lộ Trình &amp; Lịch Thi</button>
+        <span id="dynamicSubjectTabs" class="dynamic-tabs-span"></span>
         <button class="nav-btn" data-tab="vocab"><i class="fa-solid fa-language"></i> Từ Vựng Chuyên Ngành</button>
+        <button class="nav-btn upload-trigger-btn" type="button" onclick="openPdfModal()"><i class="fa-solid fa-file-pdf"></i> Tải PDF (AI)</button>
       </nav>
     </div>
   </header>
@@ -53,92 +39,12 @@
     <!-- EXAM COUNTDOWN STRIP -->
     <section class="exam-strip" id="examStrip"></section>
 
-    <!-- TAB 0: UPLOAD PDF & AI AGENT ANALYZER -->
-    <section class="tab-panel active" id="tab-upload">
-      <div class="panel-header">
-        <div>
-          <h2><i class="fa-solid fa-robot"></i> Trợ Lý AI Phân Tích Tài Liệu PDF &amp; Lập Lộ Trình Ôn Thi</h2>
-          <p class="muted">Tải lên đề cương, slide bài giảng hoặc ngân hàng câu hỏi PDF. Agent sẽ bóc tách trắc nghiệm, câu hỏi ngắn, tự luận, từ vựng và chia lịch ôn từng ngày theo đúng logic bản 1.</p>
-        </div>
-        <div class="header-tools">
-          <button class="chip danger-chip" onclick="clearAllWorkspaceData()"><i class="fa-solid fa-trash-can"></i> Xóa sạch dữ liệu</button>
-        </div>
-      </div>
-
-      <div class="upload-layout">
-        <!-- LEFT: PDF DROPZONE & FILE LIST -->
-        <div class="glass-card">
-          <h3 class="card-title"><i class="fa-solid fa-cloud-arrow-up"></i> 1. Chọn tài liệu PDF của các môn thi</h3>
-          <div class="dropzone" id="pdfDropzone" onclick="document.getElementById('pdfFileInput').click()">
-            <input type="file" id="pdfFileInput" accept="application/pdf" multiple hidden />
-            <div class="drop-icon"><i class="fa-solid fa-file-circle-plus"></i></div>
-            <p class="drop-main">Chạm để chọn hoặc kéo thả nhiều file <strong>.PDF</strong> vào đây</p>
-            <p class="drop-sub">Hỗ trợ cùng lúc nhiều môn (Đề cương, Ngân hàng MCQ, Slide, Tự luận...)</p>
-          </div>
-
-          <div id="uploadedFileList" class="file-list"></div>
-        </div>
-
-        <!-- RIGHT: AGENT CONFIGURATION -->
-        <div class="glass-card">
-          <h3 class="card-title"><i class="fa-solid fa-sliders"></i> 2. Cấu hình Lịch thi &amp; Gemini API Key</h3>
-          
-          <div class="form-group">
-            <label for="geminiApiKey">Gemini API Key <span class="req">*</span> (Lưu an toàn trên trình duyệt của bạn)</label>
-            <div class="input-with-btn">
-              <input type="password" id="geminiApiKey" placeholder="AIzaSy..." autocomplete="off" />
-              <button type="button" class="chip" onclick="toggleApiKeyVisibility()" id="toggleKeyBtn"><i class="fa-solid fa-eye"></i></button>
-            </div>
-            <small class="hint">Lấy key miễn phí tại <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>. Dữ liệu chỉ gửi trực tiếp từ máy bạn tới Google Gemini API.</small>
-          </div>
-
-          <div class="form-row">
-            <div class="form-group">
-              <label for="studyStartDate">Ngày bắt đầu ôn tập</label>
-              <input type="date" id="studyStartDate" />
-            </div>
-            <div class="form-group">
-              <label for="studyModeSelect">Chế độ phân tích</label>
-              <select id="studyModeSelect">
-                <option value="replace">Tạo mới toàn bộ lộ trình (Thay thế cũ)</option>
-                <option value="append">Bổ sung thêm môn mới vào lộ trình hiện tại</option>
-              </select>
-            </div>
-          </div>
-
-          <div class="form-group">
-            <label for="examScheduleNote">Lịch thi chi tiết &amp; Ghi chú khung giờ bận cá nhân (Tùy chọn)</label>
-            <textarea id="examScheduleNote" rows="4" placeholder="Ví dụ:
-- DTE CS 231: Thi 18:00 ngày 22/12/2026 tại 254 NVL
-- CR 250: Thi 15:30 ngày 24/12/2026 tại 254 NVL
-- Ghi chú: Tối Thứ 2, 4, 6 bận đi dạy đến 21:00; hãy dồn lực cho môn thi trước. Nếu để trống, AI sẽ tự tìm ngày thi trong file PDF hoặc tự chia lộ trình 7-14 ngày hợp lý."></textarea>
-          </div>
-
-          <button class="primary-cta-btn" id="analyzeBtn" onclick="runAiPdfPipeline()">
-            <i class="fa-solid fa-sparkles"></i> Phân tích PDF &amp; Vạch Lộ Trình Ngay
-          </button>
-
-          <!-- PROGRESS BAR -->
-          <div id="agentProgressBox" class="progress-box" hidden>
-            <div class="progress-top">
-              <span id="agentStatusText"><i class="fa-solid fa-spinner fa-spin"></i> Đang đọc nội dung PDF...</span>
-              <span id="agentPercentText">0%</span>
-            </div>
-            <div class="progress-track">
-              <div class="progress-fill" id="agentProgressFill" style="width: 0%"></div>
-            </div>
-            <p class="progress-detail" id="agentDetailText">Đang trích xuất văn bản từng trang...</p>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- TAB 1: ROADMAP -->
-    <section class="tab-panel" id="tab-roadmap">
+    <!-- TAB 1: ROADMAP (MÀN HÌNH CHÍNH MẶC ĐỊNH NHƯ BẢN 1) -->
+    <section class="tab-panel active" id="tab-roadmap">
       <div class="panel-header">
         <div>
           <h2><i class="fa-solid fa-route"></i> Lộ Trình Ôn Tập Chi Tiết Từng Ngày &amp; Khung Giờ</h2>
-          <p class="muted" id="roadmapSubtitle">Tự động phân bổ giai đoạn ôn tập theo ngày thi. Tiến độ tự động lưu trên trình duyệt.</p>
+          <p class="muted">Tự động phân bổ giai đoạn ôn tập theo tài liệu PDF đã tải lên. Tiến độ tự động lưu trên trình duyệt.</p>
         </div>
         <div class="roadmap-stats" id="roadmapStats"></div>
       </div>
@@ -147,15 +53,15 @@
       <div class="roadmap-grid" id="roadmapGrid"></div>
     </section>
 
-    <!-- DYNAMIC SUBJECT TABS CONTAINER -->
+    <!-- DYNAMIC SUBJECT PANELS (SINH TỰ ĐỘNG TỪ PDF THEO ĐÚNG CẤU TRÚC BẢN 1) -->
     <div id="dynamicSubjectPanels"></div>
 
-    <!-- TAB: VOCABULARY -->
+    <!-- TAB VOCABULARY -->
     <section class="tab-panel" id="tab-vocab">
       <div class="panel-header">
         <div>
           <h2><i class="fa-solid fa-language"></i> Bảng Từ Vựng &amp; Từ Khóa Chuyên Ngành</h2>
-          <p class="muted">Tổng hợp thuật ngữ cốt lõi, khái niệm dễ nhầm và mẹo nhận diện nhanh từ tài liệu đã tải lên.</p>
+          <p class="muted">Tổng hợp thuật ngữ cốt lõi, khái niệm dễ nhầm và mẹo nhận diện nhanh.</p>
         </div>
         <div class="sub-tabs" id="subtabs-vocab">
           <button class="sub-btn active" data-sub="table">Bảng tra cứu</button>
@@ -166,8 +72,70 @@
     </section>
   </main>
 
+  <!-- MODAL TẢI PDF & AI AGENT (GỌN GÀNG, KHÔNG PHÁ VỠ BỐ CỤC GỐC) -->
+  <div class="modal-backdrop" id="pdfModalBackdrop" hidden onclick="if(event.target===this) closePdfModal()">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3><i class="fa-solid fa-wand-magic-sparkles"></i> Nạp Tài Liệu PDF &amp; Tự Động Tạo Dữ Liệu Ôn Thi</h3>
+        <button class="modal-close" type="button" onclick="closePdfModal()"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+
+      <div class="modal-body">
+        <div class="dropzone" id="pdfDropzone" onclick="document.getElementById('pdfFileInput').click()">
+          <input type="file" id="pdfFileInput" accept="application/pdf" multiple hidden />
+          <i class="fa-solid fa-file-arrow-up drop-icon"></i>
+          <p><strong>Chạm để chọn hoặc kéo thả các file .PDF vào đây</strong></p>
+          <p class="muted" style="font-size:0.78rem;">Đề cương, ngân hàng trắc nghiệm, tự luận, slide bài giảng...</p>
+        </div>
+
+        <div id="uploadedFileList" class="file-list"></div>
+
+        <div class="form-group">
+          <label for="geminiApiKey">Gemini API Key <span style="color:#ef4444">*</span></label>
+          <input type="password" id="geminiApiKey" placeholder="Nhập Gemini API Key (AIzaSy...)" autocomplete="off" />
+          <small class="muted" style="font-size:0.74rem;">Key chỉ lưu trên trình duyệt của bạn. Lấy miễn phí tại <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" style="color:var(--primary)">Google AI Studio</a>.</small>
+        </div>
+
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="studyStartDate">Ngày bắt đầu ôn</label>
+            <input type="date" id="studyStartDate" />
+          </div>
+          <div class="form-group">
+            <label for="studyModeSelect">Chế độ cập nhật</label>
+            <select id="studyModeSelect">
+              <option value="replace">Thay thế toàn bộ dữ liệu cũ</option>
+              <option value="append">Thêm môn mới vào dữ liệu hiện tại</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="examScheduleNote">Lịch thi &amp; Khung giờ bận (Tùy chọn)</label>
+          <textarea id="examScheduleNote" rows="3" placeholder="VD: DTE CS 231 thi 18:00 ngày 22/12/2026 phòng 254 NVL; Tối T2-4-6 bận đến 21:00. (Nếu để trống AI sẽ tự đọc trong PDF hoặc tự chia lịch)"></textarea>
+        </div>
+
+        <div id="agentProgressBox" class="progress-box" hidden>
+          <div class="progress-top">
+            <span id="agentStatusText"><i class="fa-solid fa-spinner fa-spin"></i> Đang xử lý...</span>
+            <span id="agentPercentText">0%</span>
+          </div>
+          <div class="progress-track">
+            <div class="progress-fill" id="agentProgressFill" style="width:0%"></div>
+          </div>
+          <p class="muted" id="agentDetailText" style="font-size:0.75rem;margin-top:0.35rem;"></p>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" class="chip danger-chip" onclick="clearAllWorkspaceData()"><i class="fa-solid fa-trash"></i> Xóa dữ liệu</button>
+        <button type="button" class="sub-btn active" id="analyzeBtn" onclick="runAiPdfPipeline()"><i class="fa-solid fa-sparkles"></i> Phân tích PDF &amp; Tạo Lộ Trình</button>
+      </div>
+    </div>
+  </div>
+
   <footer class="footer">
-    <p>OnHK1Y2 AI Study Hub • Responsive Mobile &amp; PC • Tự động hóa ôn thi từ tài liệu PDF</p>
+    <p>OnHK1Y2 Study Hub • Responsive Mobile &amp; PC • Tự động hóa từ tài liệu PDF</p>
   </footer>
 
   <script src="app.js"></script>

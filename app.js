@@ -1,177 +1,141 @@
-// Configure PDF.js Worker
 if (window.pdfjsLib) {
   pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 }
 
-const STORAGE_KEY = "onhk1y2_ai_workspace_v2";
+const STORAGE_KEY = "onhk1y2_v2_original_ui_state";
 const API_KEY_STORAGE = "onhk1y2_gemini_api_key";
 
-// Default empty workspace structure (populated dynamically by AI PDF Agent)
-function getDefaultWorkspace() {
+function getEmptyData() {
   return {
-    exams: [],       // [{ id, code, name, time, room, iso, tab }]
-    roadmap: [],     // [{ date, phase, focus, sessions: [{ id, time, subject, title, targetTab, targetFilter }] }]
-    subjects: {},    // { [tabId]: { id, code, name, meta, mcqs: [], short: [], essay: [] } }
-    vocab: [],       // [{ subject, group, term, meaning, clue }]
+    exams: [],
+    roadmap: [],
+    subjects: {},
+    vocab: [],
     completedSessions: {},
     wrongIds: {}
   };
 }
 
-let workspace = loadWorkspace();
+let appData = loadAppData();
 let selectedPdfFiles = [];
 
-const uiState = {
-  activeTab: workspace.exams.length > 0 ? "roadmap" : "upload",
+const state = {
+  activeTab: "roadmap",
   roadmapFilter: "ALL",
-  subTabs: {},     // { [subjId]: "mcq" | "short" | "essay", vocab: "table" | "flashcard" }
-  quizState: {},   // { [subjId]: { mode, module, search, userAns, submitted, subset } }
+  subTabs: { vocab: "table" },
+  quizState: {},
   vocabFilter: { subject: "ALL", search: "" }
 };
 
-function loadWorkspace() {
+function loadAppData() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      return { ...getDefaultWorkspace(), ...parsed };
-    }
+    if (raw) return { ...getEmptyData(), ...JSON.parse(raw) };
   } catch (e) {
-    console.error("Failed to parse workspace:", e);
+    console.error(e);
   }
-  return getDefaultWorkspace();
+  return getEmptyData();
 }
 
-function saveWorkspace() {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(workspace));
-  } catch (e) {
-    alert("Cảnh báo: Bộ nhớ trình duyệt gần đầy. Hãy bấm 'Xuất JSON' để sao lưu dữ liệu!");
-  }
+function saveAppData() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(appData));
 }
 
 function ensureSubjectState(subjId) {
-  if (!uiState.subTabs[subjId]) uiState.subTabs[subjId] = "mcq";
-  if (!uiState.quizState[subjId]) {
-    uiState.quizState[subjId] = {
-      mode: "study",
-      module: "ALL",
-      search: "",
-      userAns: {},
-      submitted: false,
-      subset: null
-    };
+  if (!state.subTabs[subjId]) state.subTabs[subjId] = "mcq";
+  if (!state.quizState[subjId]) {
+    state.quizState[subjId] = { mode: "study", module: "ALL", search: "", userAns: {}, submitted: false, subset: null };
   }
-  if (!workspace.wrongIds[subjId]) workspace.wrongIds[subjId] = [];
+  if (!appData.wrongIds[subjId]) appData.wrongIds[subjId] = [];
 }
 
 // ==========================================
-// 1. INITIALIZE UPLOAD UI & DRAG-AND-DROP
+// 1. MODAL & PDF UPLOAD HANDLERS
 // ==========================================
-function initUploadUI() {
-  const savedKey = localStorage.getItem(API_KEY_STORAGE) || "";
+window.openPdfModal = function() {
+  const modal = document.getElementById("pdfModalBackdrop");
+  modal.hidden = false;
   const keyInput = document.getElementById("geminiApiKey");
-  if (keyInput) keyInput.value = savedKey;
-
+  if (keyInput && !keyInput.value) {
+    keyInput.value = localStorage.getItem(API_KEY_STORAGE) || "";
+  }
   const dateInput = document.getElementById("studyStartDate");
   if (dateInput && !dateInput.value) {
-    const today = new Date();
-    dateInput.value = today.toISOString().split("T")[0];
+    dateInput.value = new Date().toISOString().split("T")[0];
   }
+};
 
+window.closePdfModal = function() {
+  document.getElementById("pdfModalBackdrop").hidden = true;
+};
+
+function initDropzone() {
   const dropzone = document.getElementById("pdfDropzone");
   const fileInput = document.getElementById("pdfFileInput");
 
-  if (fileInput) {
-    fileInput.addEventListener("change", (e) => {
-      addPdfFiles(Array.from(e.target.files));
-      fileInput.value = "";
-    });
-  }
+  fileInput.addEventListener("change", (e) => {
+    addPdfFiles(Array.from(e.target.files));
+    fileInput.value = "";
+  });
 
-  if (dropzone) {
-    dropzone.addEventListener("dragover", (e) => {
-      e.preventDefault();
-      dropzone.classList.add("dragover");
-    });
-    dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
-    dropzone.addEventListener("drop", (e) => {
-      e.preventDefault();
-      dropzone.classList.remove("dragover");
-      const files = Array.from(e.dataTransfer.files).filter(f => f.type === "application/pdf" || f.name.toLowerCase().endsWith(".pdf"));
-      addPdfFiles(files);
-    });
-  }
+  dropzone.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    dropzone.classList.add("dragover");
+  });
+  dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
+  dropzone.addEventListener("drop", (e) => {
+    e.preventDefault();
+    dropzone.classList.remove("dragover");
+    const files = Array.from(e.dataTransfer.files).filter(f => f.type === "application/pdf" || f.name.toLowerCase().endsWith(".pdf"));
+    addPdfFiles(files);
+  });
 }
 
 function addPdfFiles(files) {
-  files.forEach(file => {
-    if (!selectedPdfFiles.some(f => f.name === file.name && f.size === file.size)) {
-      selectedPdfFiles.push(file);
+  files.forEach(f => {
+    if (!selectedPdfFiles.some(x => x.name === f.name && x.size === f.size)) {
+      selectedPdfFiles.push(f);
     }
   });
-  renderUploadedFileList();
+  renderFileList();
 }
 
-window.removePdfFile = function(idx) {
-  selectedPdfFiles.splice(idx, 1);
-  renderUploadedFileList();
+window.removePdfFile = function(i) {
+  selectedPdfFiles.splice(i, 1);
+  renderFileList();
 };
 
-function renderUploadedFileList() {
-  const container = document.getElementById("uploadedFileList");
-  if (!container) return;
-  if (selectedPdfFiles.length === 0) {
-    container.innerHTML = "";
+function renderFileList() {
+  const el = document.getElementById("uploadedFileList");
+  if (!selectedPdfFiles.length) {
+    el.innerHTML = "";
     return;
   }
-  container.innerHTML = selectedPdfFiles.map((f, i) => `
+  el.innerHTML = selectedPdfFiles.map((f, i) => `
     <div class="file-item">
-      <div class="file-info">
-        <i class="fa-solid fa-file-pdf"></i>
-        <div style="min-width:0;">
-          <div class="file-name">${escapeHtml(f.name)}</div>
-          <div class="file-size">${(f.size / 1024 / 1024).toFixed(2)} MB</div>
-        </div>
-      </div>
-      <button class="remove-file-btn" onclick="removePdfFile(${i})"><i class="fa-solid fa-xmark"></i></button>
+      <span class="file-name"><i class="fa-solid fa-file-pdf" style="color:#f87171;margin-right:6px;"></i>${escapeHtml(f.name)}</span>
+      <button type="button" class="remove-file-btn" onclick="removePdfFile(${i})"><i class="fa-solid fa-xmark"></i></button>
     </div>
   `).join("");
 }
 
-window.toggleApiKeyVisibility = function() {
-  const inp = document.getElementById("geminiApiKey");
-  const btn = document.getElementById("toggleKeyBtn");
-  if (inp.type === "password") {
-    inp.type = "text";
-    btn.innerHTML = '<i class="fa-solid fa-eye-slash"></i>';
-  } else {
-    inp.type = "password";
-    btn.innerHTML = '<i class="fa-solid fa-eye"></i>';
-  }
-};
-
 // ==========================================
-// 2. CLIENT-SIDE PDF EXTRACTION + GEMINI AI AGENT
+// 2. EXTRACT PDF & GENERATE V1 DATA VIA GEMINI
 // ==========================================
 async function extractTextFromPdf(file) {
   const arrayBuffer = await file.arrayBuffer();
   const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
-  let fullText = `
-=== TÀI LIỆU: ${file.name} (Tổng ${pdf.numPages} trang) ===
-`;
-  const maxPages = Math.min(pdf.numPages, 80); // Cap at 80 pages per PDF for speed
-  for (let pageNum = 1; pageNum <= maxPages; pageNum++) {
-    const page = await pdf.getPage(pageNum);
+  let text = `\n=== FILE: ${file.name} (${pdf.numPages} trang) ===\n`;
+  const maxPages = Math.min(pdf.numPages, 80);
+  for (let p = 1; p <= maxPages; p++) {
+    const page = await pdf.getPage(p);
     const content = await page.getTextContent();
-    const strings = content.items.map(item => item.str);
-    fullText += `[Trang ${pageNum}] ${strings.join(" ")}
-`;
+    text += `[Trang ${p}] ` + content.items.map(it => it.str).join(" ") + "\n";
   }
-  return fullText;
+  return text;
 }
 
-function setProgress(pct, status, detail) {
+function updateProgress(pct, status, detail) {
   const box = document.getElementById("agentProgressBox");
   box.hidden = false;
   document.getElementById("agentProgressFill").style.width = `${pct}%`;
@@ -183,12 +147,11 @@ function setProgress(pct, status, detail) {
 window.runAiPdfPipeline = async function() {
   const apiKey = document.getElementById("geminiApiKey").value.trim();
   if (!apiKey) {
-    alert("Vui lòng nhập Gemini API Key để Agent có thể phân tích tài liệu!");
-    document.getElementById("geminiApiKey").focus();
+    alert("Vui lòng nhập Gemini API Key!");
     return;
   }
-  if (selectedPdfFiles.length === 0) {
-    alert("Vui lòng chọn ít nhất 1 file PDF tài liệu ôn thi!");
+  if (!selectedPdfFiles.length) {
+    alert("Vui lòng chọn ít nhất 1 file PDF!");
     return;
   }
 
@@ -196,122 +159,79 @@ window.runAiPdfPipeline = async function() {
   const startDate = document.getElementById("studyStartDate").value || new Date().toISOString().split("T")[0];
   const scheduleNote = document.getElementById("examScheduleNote").value.trim();
   const mode = document.getElementById("studyModeSelect").value;
-
   const btn = document.getElementById("analyzeBtn");
   btn.disabled = true;
 
   try {
-    setProgress(12, "Đang trích xuất nội dung từ các file PDF...", `Đang đọc ${selectedPdfFiles.length} file tài liệu trên trình duyệt...`);
-    let combinedDocsText = "";
+    updateProgress(15, "Đang đọc nội dung PDF...", `Đang trích xuất ${selectedPdfFiles.length} file tài liệu...`);
+    let combinedText = "";
     for (let i = 0; i < selectedPdfFiles.length; i++) {
-      setProgress(12 + Math.round(((i + 1) / selectedPdfFiles.length) * 28), `Đang đọc file ${i + 1}/${selectedPdfFiles.length}...`, selectedPdfFiles[i].name);
-      const docText = await extractTextFromPdf(selectedPdfFiles[i]);
-      combinedDocsText += docText + "
-";
+      updateProgress(15 + Math.round(((i + 1) / selectedPdfFiles.length) * 30), `Đọc file ${i + 1}/${selectedPdfFiles.length}...`, selectedPdfFiles[i].name);
+      combinedText += await extractTextFromPdf(selectedPdfFiles[i]) + "\n";
     }
 
-    // Trim if extremely huge (>180k chars) while keeping beginning & end intact
-    if (combinedDocsText.length > 180000) {
-      combinedDocsText = combinedDocsText.slice(0, 120000) + "
-...[LƯỢC BỚT PHẦN GIỮA DO FILE QUÁ DÀI]...
-" + combinedDocsText.slice(-55000);
+    if (combinedText.length > 180000) {
+      combinedText = combinedText.slice(0, 120000) + "\n...[LƯỢC BỚT PHẦN GIỮA]...\n" + combinedText.slice(-55000);
     }
 
-    setProgress(48, "AI Agent đang phân tích cấu trúc đề & lập lộ trình...", "Đang bóc tách câu hỏi trắc nghiệm, câu hỏi ngắn, tự luận, từ vựng và chia khung giờ ôn...");
+    updateProgress(52, "AI đang phân tích & lập lộ trình...", "Đang bóc tách trắc nghiệm, câu hỏi ngắn, tự luận, từ vựng và lịch ôn...");
 
-    const prompt = buildAgentPrompt(combinedDocsText, startDate, scheduleNote);
-    const aiResult = await callGeminiJsonApi(apiKey, prompt);
-
-    setProgress(90, "Đang đồng bộ giao diện & lưu dữ liệu...", "Đang tạo các tab môn học, bộ đếm ngược và lịch ôn tập...");
-
-    applyAiResultToWorkspace(aiResult, mode);
-    saveWorkspace();
-
-    setProgress(100, "Hoàn tất! Đã tạo xong lộ trình & ngân hàng ôn thi.", "Đang chuyển sang tab Lộ Trình & Lịch Thi...");
-    setTimeout(() => {
-      document.getElementById("agentProgressBox").hidden = true;
-      btn.disabled = false;
-      selectedPdfFiles = [];
-      renderUploadedFileList();
-      renderAll();
-      switchTab("roadmap");
-    }, 800);
-
-  } catch (err) {
-    console.error(err);
-    btn.disabled = false;
-    document.getElementById("agentStatusText").innerHTML = `<i class="fa-solid fa-triangle-exclamation" style="color:var(--danger)"></i> Lỗi phân tích`;
-    document.getElementById("agentDetailText").textContent = err.message || "Không thể kết nối Gemini API. Kiểm tra lại API Key hoặc thử lại.";
-    alert("Lỗi khi phân tích tài liệu: " + (err.message || err));
-  }
-};
-
-function buildAgentPrompt(docsText, startDate, scheduleNote) {
-  return `Bạn là một Chuyên gia Thiết kế Lộ trình Ôn thi Đại học & Trợ lý AI Phân tích Học liệu.
-Nhiệm vụ của bạn là đọc toàn bộ nội dung văn bản trích xuất từ các file PDF tài liệu bên dưới, kết hợp với ngày bắt đầu ôn (${startDate}) và ghi chú lịch thi (${scheduleNote || "Tự nhận diện trong tài liệu; nếu tài liệu không ghi ngày thi cụ thể thì tự giả định các ca thi cách nhau 2-3 ngày bắt đầu sau ngày bắt đầu ôn 4 ngày"}), để xuất ra một đối tượng JSON duy nhất theo ĐÚNG cấu trúc sau:
+    const prompt = `Bạn là trợ lý học tập đại học. Hãy đọc toàn bộ nội dung văn bản trích xuất từ các file PDF bên dưới, kết hợp ngày bắt đầu ôn (${startDate}) và ghi chú lịch thi (${scheduleNote || "Tự nhận diện trong tài liệu; nếu không có ngày thi cụ thể thì tự chia lịch ôn 7-10 ngày hợp lý"}), và trả về DUY NHẤT một JSON hợp lệ theo đúng schema sau:
 
 {
   "exams": [
     {
-      "id": "ma_mon_viet_lien_khong_dau",
+      "id": "ma_mon_khong_dau",
       "code": "Mã môn (VD: DTE CS 231)",
-      "name": "Tên môn học đầy đủ",
+      "name": "Tên môn học",
       "time": "HH:MM • DD/MM/YYYY",
-      "room": "Phòng thi hoặc địa điểm (nếu không có ghi 'Tự cập nhật')",
+      "room": "Phòng thi (nếu không có ghi 'Tự cập nhật')",
       "iso": "YYYY-MM-DDTHH:MM:00+07:00",
-      "tab": "trùng với id ở trên"
+      "tab": "ma_mon_khong_dau"
     }
   ],
   "subjects": {
-    "ma_mon_viet_lien_khong_dau": {
-      "id": "ma_mon_viet_lien_khong_dau",
+    "ma_mon_khong_dau": {
+      "id": "ma_mon_khong_dau",
       "code": "Mã môn",
       "name": "Tên môn học",
-      "meta": "Tóm tắt thông tin ca thi & số lượng câu hỏi bóc tách được",
+      "meta": "Ca thi & số lượng câu hỏi bóc tách được",
       "mcqs": [
         {
           "id": 1,
           "module": "Tên chương / chuyên đề",
-          "q": "Nội dung câu hỏi đầy đủ (giữ nguyên ngôn ngữ gốc của đề thi)",
+          "q": "Câu hỏi trắc nghiệm (giữ nguyên ngôn ngữ gốc của đề)",
           "opts": [
-            { "key": "A", "text": "Đáp án A" },
-            { "key": "B", "text": "Đáp án B" },
-            { "key": "C", "text": "Đáp án C" },
-            { "key": "D", "text": "Đáp án D" }
+            { "key": "A", "text": "Lựa chọn A" },
+            { "key": "B", "text": "Lựa chọn B" },
+            { "key": "C", "text": "Lựa chọn C" },
+            { "key": "D", "text": "Lựa chọn D" }
           ],
           "ans": ["A"],
-          "exp": "Giải thích ngắn gọn, súc tích bằng tiếng Việt tại sao đáp án này đúng và mẹo nhận diện."
+          "exp": "Giải thích ngắn gọn bằng tiếng Việt"
         }
       ],
       "short": [
-        {
-          "id": 1,
-          "q": "Câu hỏi trả lời ngắn / định nghĩa / công thức",
-          "ans": "Đáp án chuẩn xác, trình bày gạch đầu dòng rõ ràng"
-        }
+        { "id": 1, "q": "Câu hỏi trả lời ngắn", "ans": "Đáp án chuẩn" }
       ],
       "essay": [
-        {
-          "id": 1,
-          "title": "Tên bài tự luận / bài tập lớn",
-          "body": "Đề bài chi tiết và lời giải từng bước rõ ràng"
-        }
+        { "id": 1, "title": "Tiêu đề câu tự luận", "body": "Đề bài & hướng dẫn giải chi tiết" }
       ]
     }
   },
   "roadmap": [
     {
       "date": "Thứ ..., DD/MM/YYYY",
-      "phase": "Giai đoạn X: Mô tả trọng tâm giai đoạn (nếu là ngày thi ghi rõ 'NGÀY THI: ...')",
-      "focus": "Tóm tắt tỷ trọng các môn trong ngày",
+      "phase": "Giai đoạn X: Trọng tâm ôn tập (hoặc 'NGÀY THI: ...')",
+      "focus": "Tỷ trọng ôn trong ngày",
       "sessions": [
         {
           "id": "d1-s1",
           "time": "08:30 – 11:00",
-          "subject": "Mã môn (khớp với code trong exams)",
-          "title": "Nội dung ôn tập chi tiết cho khung giờ này",
-          "targetTab": "id của môn học trong subjects (hoặc 'vocab' nếu ôn từ vựng, 'roadmap' nếu ngày thi)",
-          "targetFilter": "Tên module cụ thể, hoặc 'ALL', 'quiz', 'short', 'essay', hoặc tên mã môn nếu targetTab là 'vocab'"
+          "subject": "Mã môn",
+          "title": "Nội dung ôn tập chi tiết",
+          "targetTab": "ma_mon_khong_dau (hoặc 'vocab')",
+          "targetFilter": "Tên module cụ thể hoặc 'ALL', 'quiz', 'short', 'essay'"
         }
       ]
     }
@@ -320,199 +240,152 @@ Nhiệm vụ của bạn là đọc toàn bộ nội dung văn bản trích xu�
     {
       "subject": "Mã môn",
       "group": "Nhóm chủ đề",
-      "term": "Thuật ngữ chuyên ngành / Từ khóa cốt lõi",
-      "meaning": "Nghĩa tiếng Việt ngắn gọn",
-      "clue": "Từ khóa nhận diện nhanh trong đề thi & bẫy cần tránh"
+      "term": "Thuật ngữ / Từ khóa",
+      "meaning": "Nghĩa tiếng Việt",
+      "clue": "Từ khóa nhận diện & mẹo thi"
     }
   ]
 }
 
-QUY TẮC BẮT BUỘC:
-1. Bóc tách TỐI ĐA và CHÍNH XÁC toàn bộ câu hỏi trắc nghiệm (mcqs), câu hỏi ngắn (short), bài tự luận/tính toán (essay) có trong tài liệu PDF. Nếu tài liệu chỉ là slide lý thuyết chưa có sẵn câu hỏi, hãy tự biên soạn bộ câu hỏi trắc nghiệm, câu hỏi ngắn và tự luận bám sát 100% nội dung slide đó để sinh viên luyện tập.
-2. Lộ trình (roadmap) phải chia theo từng ngày từ ngày bắt đầu (${startDate}) cho đến ngày thi cuối cùng, ưu tiên dồn lực cho môn thi trước, xen kẽ nhắc nhớ môn thi sau, và tôn trọng các khung giờ bận nếu người dùng có ghi chú.
-3. Mỗi phiên học trong roadmap bắt buộc gắn đúng \`targetTab\` và \`targetFilter\` để khi bấm nút "Ôn ngay" trên web sẽ mở thẳng đúng chuyên đề hoặc chế độ luyện tập đó.
-4. Trả về JSON hợp lệ 100%, không bọc markdown \`\`\`json hay thêm lời dẫn bên ngoài.
+QUY TẮC:
+- Trích xuất tối đa toàn bộ câu hỏi trắc nghiệm, câu hỏi ngắn, tự luận có trong PDF. Nếu PDF chỉ là slide lý thuyết, hãy tự tạo bộ câu hỏi trắc nghiệm, câu hỏi ngắn, tự luận bám sát slide để luyện thi.
+- Chia lộ trình hợp lý từng ngày, tránh khung giờ bận nếu có ghi chú, gắn đúng targetTab & targetFilter để nút "Ôn ngay" hoạt động chính xác.
+- Chỉ trả về JSON thuần, không bọc markdown.
 
-NỘI DUNG TÀI LIỆU PDF:
-${docsText}`;
-}
+NỘI DUNG PDF:
+${combinedText}`;
 
-async function callGeminiJsonApi(apiKey, promptText) {
+    const aiJson = await callGeminiApi(apiKey, prompt);
+
+    updateProgress(92, "Đang cập nhật giao diện...", "Hoàn tất đồng bộ dữ liệu ôn thi...");
+    if (mode === "replace") appData = getEmptyData();
+
+    if (Array.isArray(aiJson.exams)) {
+      aiJson.exams.forEach(ex => {
+        const idx = appData.exams.findIndex(e => e.id === ex.id);
+        if (idx >= 0) appData.exams[idx] = ex;
+        else appData.exams.push(ex);
+      });
+    }
+    if (aiJson.subjects) {
+      Object.entries(aiJson.subjects).forEach(([k, v]) => {
+        appData.subjects[k] = {
+          id: v.id || k,
+          code: v.code || k.toUpperCase(),
+          name: v.name || k,
+          meta: v.meta || "",
+          mcqs: Array.isArray(v.mcqs) ? v.mcqs : [],
+          short: Array.isArray(v.short) ? v.short : [],
+          essay: Array.isArray(v.essay) ? v.essay : []
+        };
+        ensureSubjectState(k);
+      });
+    }
+    if (Array.isArray(aiJson.roadmap)) {
+      appData.roadmap = mode === "replace" ? aiJson.roadmap : [...appData.roadmap, ...aiJson.roadmap];
+    }
+    if (Array.isArray(aiJson.vocab)) {
+      appData.vocab = mode === "replace" ? aiJson.vocab : [...appData.vocab, ...aiJson.vocab];
+    }
+
+    saveAppData();
+    selectedPdfFiles = [];
+    renderFileList();
+    document.getElementById("agentProgressBox").hidden = true;
+    btn.disabled = false;
+    closePdfModal();
+    renderAll();
+    switchTab("roadmap");
+  } catch (err) {
+    console.error(err);
+    btn.disabled = false;
+    document.getElementById("agentStatusText").innerHTML = `<i class="fa-solid fa-triangle-exclamation" style="color:var(--danger)"></i> Lỗi`;
+    document.getElementById("agentDetailText").textContent = err.message || "Lỗi kết nối Gemini API.";
+    alert("Lỗi: " + (err.message || err));
+  }
+};
+
+async function callGeminiApi(apiKey, promptText) {
   const models = ["gemini-2.5-flash", "gemini-2.0-flash"];
-  let lastError = null;
-
+  let lastErr = null;
   for (const model of models) {
     try {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
-      const response = await fetch(url, {
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           contents: [{ parts: [{ text: promptText }] }],
-          generationConfig: {
-            temperature: 0.2,
-            responseMimeType: "application/json"
-          }
+          generationConfig: { temperature: 0.2, responseMimeType: "application/json" }
         })
       });
-
-      if (!response.ok) {
-        const errData = await response.json().catch(() => ({}));
-        throw new Error(errData.error?.message || `HTTP ${response.status}`);
+      if (!res.ok) {
+        const errObj = await res.json().catch(() => ({}));
+        throw new Error(errObj.error?.message || `HTTP ${res.status}`);
       }
-
-      const data = await response.json();
-      const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text;
-      if (!rawText) throw new Error("API không trả về nội dung.");
-
-      // Clean potential markdown fences if any
-      const cleaned = rawText.replace(/^```json\s*/i, "").replace(/```\s*$/i, "").trim();
-      return JSON.parse(cleaned);
-    } catch (err) {
-      lastError = err;
-      console.warn(`Model ${model} failed:`, err);
+      const data = await res.json();
+      const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (!text) throw new Error("Không nhận được phản hồi từ AI.");
+      return JSON.parse(text.replace(/^```json\s*/i, "").replace(/```\s*$/i, "").trim());
+    } catch (e) {
+      lastErr = e;
     }
   }
-  throw lastError;
+  throw lastErr;
 }
-
-function applyAiResultToWorkspace(aiResult, mode) {
-  if (mode === "replace") {
-    workspace = getDefaultWorkspace();
-  }
-
-  if (Array.isArray(aiResult.exams)) {
-    aiResult.exams.forEach(ex => {
-      const idx = workspace.exams.findIndex(e => e.id === ex.id);
-      if (idx >= 0) workspace.exams[idx] = ex;
-      else workspace.exams.push(ex);
-    });
-  }
-
-  if (aiResult.subjects && typeof aiResult.subjects === "object") {
-    Object.entries(aiResult.subjects).forEach(([key, subjObj]) => {
-      workspace.subjects[key] = {
-        id: subjObj.id || key,
-        code: subjObj.code || key.toUpperCase(),
-        name: subjObj.name || key,
-        meta: subjObj.meta || "",
-        mcqs: Array.isArray(subjObj.mcqs) ? subjObj.mcqs : [],
-        short: Array.isArray(subjObj.short) ? subjObj.short : [],
-        essay: Array.isArray(subjObj.essay) ? subjObj.essay : []
-      };
-      ensureSubjectState(key);
-    });
-  }
-
-  if (Array.isArray(aiResult.roadmap)) {
-    if (mode === "replace") {
-      workspace.roadmap = aiResult.roadmap;
-    } else {
-      workspace.roadmap = [...workspace.roadmap, ...aiResult.roadmap];
-    }
-  }
-
-  if (Array.isArray(aiResult.vocab)) {
-    if (mode === "replace") {
-      workspace.vocab = aiResult.vocab;
-    } else {
-      workspace.vocab = [...workspace.vocab, ...aiResult.vocab];
-    }
-  }
-}
-
-// ==========================================
-// 3. EXPORT / IMPORT JSON (SYNC PC <-> PHONE)
-// ==========================================
-window.exportWorkspaceJSON = function() {
-  const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(workspace, null, 2));
-  const dlAnchor = document.createElement("a");
-  dlAnchor.setAttribute("href", dataStr);
-  dlAnchor.setAttribute("download", `OnHK1Y2_LoTrinh_${new Date().toISOString().slice(0, 10)}.json`);
-  document.body.appendChild(dlAnchor);
-  dlAnchor.click();
-  dlAnchor.remove();
-};
-
-window.importWorkspaceJSON = function(event) {
-  const file = event.target.files[0];
-  if (!file) return;
-  const reader = new FileReader();
-  reader.onload = function(e) {
-    try {
-      const imported = JSON.parse(e.target.result);
-      if (!imported.subjects || !imported.roadmap) {
-        throw new Error("File JSON không đúng định dạng OnHK1Y2.");
-      }
-      workspace = { ...getDefaultWorkspace(), ...imported };
-      saveWorkspace();
-      renderAll();
-      switchTab("roadmap");
-      alert("Đã nhập lộ trình & ngân hàng đề thành công!");
-    } catch (err) {
-      alert("Lỗi đọc file JSON: " + err.message);
-    }
-  };
-  reader.readAsText(file);
-  event.target.value = "";
-};
 
 window.clearAllWorkspaceData = function() {
-  if (confirm("Xóa toàn bộ lộ trình và ngân hàng câu hỏi hiện tại để bắt đầu mới?")) {
-    workspace = getDefaultWorkspace();
-    saveWorkspace();
+  if (confirm("Xóa toàn bộ lộ trình và ngân hàng câu hỏi hiện tại?")) {
+    appData = getEmptyData();
+    saveAppData();
+    closePdfModal();
     renderAll();
-    switchTab("upload");
+    switchTab("roadmap");
   }
 };
 
 // ==========================================
-// 4. DYNAMIC NAVIGATION & EXAM COUNTDOWN
+// 3. NAVIGATION & EXAM COUNTDOWN (BẢN 1)
 // ==========================================
-function renderDynamicNavAndPanels() {
-  const tabsContainer = document.getElementById("dynamicSubjectTabs");
-  const panelsContainer = document.getElementById("dynamicSubjectPanels");
-  const subjKeys = Object.keys(workspace.subjects);
+function renderDynamicSubjects() {
+  const tabsWrap = document.getElementById("dynamicSubjectTabs");
+  const panelsWrap = document.getElementById("dynamicSubjectPanels");
+  const keys = Object.keys(appData.subjects);
 
-  tabsContainer.innerHTML = subjKeys.map(key => {
-    const s = workspace.subjects[key];
-    ensureSubjectState(key);
-    const totalCount = (s.mcqs?.length || 0) + (s.short?.length || 0) + (s.essay?.length || 0);
-    return `
-      <button class="nav-btn ${uiState.activeTab === key ? 'active' : ''}" data-tab="${key}">
-        <i class="fa-solid fa-book-open"></i> ${escapeHtml(s.code)} <span class="pill">${totalCount}</span>
-      </button>
-    `;
+  tabsWrap.innerHTML = keys.map(k => {
+    const s = appData.subjects[k];
+    ensureSubjectState(k);
+    const count = (s.mcqs?.length || 0) + (s.short?.length || 0) + (s.essay?.length || 0);
+    return `<button class="nav-btn ${state.activeTab === k ? 'active' : ''}" data-tab="${k}"><i class="fa-solid fa-book-open"></i> ${escapeHtml(s.code)} <span class="pill">${count}</span></button>`;
   }).join("");
 
-  panelsContainer.innerHTML = subjKeys.map(key => {
-    const s = workspace.subjects[key];
+  panelsWrap.innerHTML = keys.map(k => {
+    const s = appData.subjects[k];
     return `
-      <section class="tab-panel ${uiState.activeTab === key ? 'active' : ''}" id="tab-${key}">
+      <section class="tab-panel ${state.activeTab === k ? 'active' : ''}" id="tab-${k}">
         <div class="panel-header">
           <div>
             <h2><i class="fa-solid fa-book-open"></i> ${escapeHtml(s.code)} — ${escapeHtml(s.name)}</h2>
             <p class="muted">${escapeHtml(s.meta)}</p>
           </div>
-          <div class="sub-tabs" id="subtabs-${key}">
+          <div class="sub-tabs" id="subtabs-${k}">
             <button class="sub-btn active" data-sub="mcq">Trắc nghiệm (${s.mcqs.length})</button>
             <button class="sub-btn" data-sub="short">Câu hỏi ngắn (${s.short.length})</button>
             <button class="sub-btn" data-sub="essay">Tự luận (${s.essay.length})</button>
           </div>
         </div>
-        <div id="content-${key}"></div>
+        <div id="content-${k}"></div>
       </section>
     `;
   }).join("");
 
-  subjKeys.forEach(key => {
-    const subContainer = document.getElementById(`subtabs-${key}`);
-    if (subContainer) {
-      subContainer.addEventListener("click", e => {
+  keys.forEach(k => {
+    const subEl = document.getElementById(`subtabs-${k}`);
+    if (subEl) {
+      subEl.addEventListener("click", e => {
         const btn = e.target.closest(".sub-btn");
         if (!btn) return;
-        uiState.subTabs[key] = btn.dataset.sub;
-        renderSubject(key);
+        state.subTabs[k] = btn.dataset.sub;
+        renderSubject(k);
       });
     }
   });
@@ -520,28 +393,26 @@ function renderDynamicNavAndPanels() {
 
 function renderExamStrip() {
   const strip = document.getElementById("examStrip");
-  if (!workspace.exams || workspace.exams.length === 0) {
+  if (!appData.exams.length) {
     strip.innerHTML = "";
     return;
   }
   const now = new Date();
-  strip.innerHTML = workspace.exams.map(ex => {
+  strip.innerHTML = appData.exams.map(ex => {
     const target = new Date(ex.iso);
     const diff = target - now;
     let cdText = "";
-    if (isNaN(diff)) {
-      cdText = `📅 ${escapeHtml(ex.time || "Chưa có giờ thi")}`;
-    } else if (diff <= 0) {
-      cdText = "✅ Đã hoàn thành ca thi";
-    } else {
+    if (isNaN(diff)) cdText = `📅 ${escapeHtml(ex.time || "")}`;
+    else if (diff <= 0) cdText = "✅ Đã hoàn thành ca thi";
+    else {
       const d = Math.floor(diff / 86400000);
       const h = Math.floor((diff % 86400000) / 3600000);
       const m = Math.floor((diff % 3600000) / 60000);
       cdText = `⏳ Còn ${d} ngày ${h} giờ ${m} phút`;
     }
-    const targetTab = ex.tab && workspace.subjects[ex.tab] ? ex.tab : "roadmap";
+    const tabTarget = ex.tab && appData.subjects[ex.tab] ? ex.tab : "roadmap";
     return `
-      <div class="exam-card" onclick="switchTab('${targetTab}')" style="cursor:pointer">
+      <div class="exam-card" onclick="switchTab('${tabTarget}')" style="cursor:pointer">
         <div class="exam-card-top">
           <span class="exam-code">${escapeHtml(ex.code)}</span>
           <span class="exam-room"><i class="fa-solid fa-location-dot"></i> ${escapeHtml(ex.room || "Phòng thi")}</span>
@@ -555,51 +426,53 @@ function renderExamStrip() {
 }
 
 window.switchTab = function(tabId) {
-  uiState.activeTab = tabId;
-  document.querySelectorAll(".nav-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === tabId));
+  state.activeTab = tabId;
+  document.querySelectorAll(".nav-btn").forEach(b => {
+    if (b.dataset.tab) b.classList.toggle("active", b.dataset.tab === tabId);
+  });
   document.querySelectorAll(".tab-panel").forEach(p => p.classList.toggle("active", p.id === `tab-${tabId}`));
 
   if (tabId === "roadmap") renderRoadmap();
   else if (tabId === "vocab") renderVocab();
-  else if (workspace.subjects[tabId]) renderSubject(tabId);
+  else if (appData.subjects[tabId]) renderSubject(tabId);
 };
 
 document.getElementById("mainNav").addEventListener("click", e => {
   const btn = e.target.closest(".nav-btn");
-  if (btn) switchTab(btn.dataset.tab);
+  if (btn && btn.dataset.tab) switchTab(btn.dataset.tab);
 });
 
 // ==========================================
-// 5. ROADMAP RENDERER (VERSION 1 LOGIC)
+// 4. ROADMAP (GIỮ NGUYÊN LOGIC BẢN 1)
 // ==========================================
 function renderRoadmap() {
   const grid = document.getElementById("roadmapGrid");
   const stats = document.getElementById("roadmapStats");
   const filterBar = document.getElementById("roadmapFilterBar");
 
-  if (!workspace.roadmap || workspace.roadmap.length === 0) {
+  if (!appData.roadmap.length) {
     stats.innerHTML = "";
     filterBar.innerHTML = "";
     grid.innerHTML = `
-      <div class="empty-state" style="grid-column: 1 / -1;">
-        <i class="fa-solid fa-file-arrow-up"></i>
-        <h3>Chưa có lộ trình ôn tập nào</h3>
-        <p class="muted" style="margin-bottom:1rem;">Hãy qua tab <strong>Tải PDF &amp; Tạo Lộ Trình</strong> để tải file đề cương/tài liệu lên cho Agent phân tích nhé!</p>
-        <button class="chip active" onclick="switchTab('upload')"><i class="fa-solid fa-plus"></i> Tải PDF ngay</button>
+      <div class="empty-state" style="grid-column:1/-1;">
+        <i class="fa-solid fa-file-pdf"></i>
+        <h3>Chưa có dữ liệu ôn thi</h3>
+        <p class="muted" style="margin-bottom:1rem;">Bấm nút <strong>Tải PDF (AI)</strong> trên thanh menu để tải đề cương/ngân hàng câu hỏi lên và tự động tạo lộ trình.</p>
+        <button class="chip active" onclick="openPdfModal()"><i class="fa-solid fa-plus"></i> Tải tài liệu PDF ngay</button>
       </div>
     `;
     return;
   }
 
   let total = 0, done = 0;
-  const subjSet = new Set();
-  workspace.roadmap.forEach(day => (day.sessions || []).forEach(s => {
+  const subjectsSet = new Set();
+  appData.roadmap.forEach(day => (day.sessions || []).forEach(s => {
     total++;
-    if (workspace.completedSessions[s.id]) done++;
-    if (s.subject) subjSet.add(s.subject);
+    if (appData.completedSessions[s.id]) done++;
+    if (s.subject) subjectsSet.add(s.subject);
   }));
 
-  const totalWrong = Object.values(workspace.wrongIds).reduce((acc, arr) => acc + (arr?.length || 0), 0);
+  const totalWrong = Object.values(appData.wrongIds).reduce((acc, a) => acc + (a?.length || 0), 0);
   const pct = total ? Math.round((done / total) * 100) : 0;
 
   stats.innerHTML = `
@@ -608,18 +481,16 @@ function renderRoadmap() {
   `;
 
   filterBar.innerHTML = `
-    <button class="chip ${uiState.roadmapFilter === 'ALL' ? 'active' : ''}" onclick="setRoadmapFilter('ALL')">Tất cả ${workspace.roadmap.length} ngày</button>
-    ${Array.from(subjSet).map(sub => `
-      <button class="chip ${uiState.roadmapFilter === sub ? 'active' : ''}" onclick="setRoadmapFilter('${escapeAttr(sub)}')">Lọc ${escapeHtml(sub)}</button>
+    <button class="chip ${state.roadmapFilter === 'ALL' ? 'active' : ''}" onclick="setRoadmapFilter('ALL')">Tất cả ${appData.roadmap.length} ngày</button>
+    ${Array.from(subjectsSet).map(sub => `
+      <button class="chip ${state.roadmapFilter === sub ? 'active' : ''}" onclick="setRoadmapFilter('${escapeAttr(sub)}')">Lọc ${escapeHtml(sub)}</button>
     `).join("")}
     <button class="chip danger-chip" onclick="resetRoadmapProgress()"><i class="fa-solid fa-rotate-left"></i> Đặt lại tiến độ</button>
   `;
 
-  grid.innerHTML = workspace.roadmap.map(day => {
-    const filteredSessions = (day.sessions || []).filter(s =>
-      uiState.roadmapFilter === "ALL" || (s.subject && s.subject.includes(uiState.roadmapFilter))
-    );
-    if (!filteredSessions.length) return "";
+  grid.innerHTML = appData.roadmap.map(day => {
+    const filtered = (day.sessions || []).filter(s => state.roadmapFilter === "ALL" || (s.subject && s.subject.includes(state.roadmapFilter)));
+    if (!filtered.length) return "";
     const isExamDay = (day.phase || "").toUpperCase().includes("NGÀY THI");
     return `
       <div class="day-card ${isExamDay ? 'exam-day' : ''}">
@@ -628,13 +499,13 @@ function renderRoadmap() {
           <span class="day-phase">${escapeHtml(day.phase)}</span>
         </div>
         <div class="session-list">
-          ${filteredSessions.map(s => {
-            const isChecked = !!workspace.completedSessions[s.id];
-            const canJump = s.targetTab && s.targetTab !== "roadmap" && (s.targetTab === "vocab" || workspace.subjects[s.targetTab]);
+          ${filtered.map(s => {
+            const checked = !!appData.completedSessions[s.id];
+            const canJump = s.targetTab && s.targetTab !== "roadmap" && (s.targetTab === "vocab" || appData.subjects[s.targetTab]);
             return `
-              <div class="session-item ${isChecked ? 'checked' : ''}">
+              <div class="session-item ${checked ? 'checked' : ''}">
                 <div class="session-left">
-                  <input type="checkbox" ${isChecked ? 'checked' : ''} onchange="toggleSession('${escapeAttr(s.id)}')" />
+                  <input type="checkbox" ${checked ? 'checked' : ''} onchange="toggleSession('${escapeAttr(s.id)}')" />
                   <div>
                     <div>
                       <span class="session-time">${escapeHtml(s.time)}</span>
@@ -653,54 +524,40 @@ function renderRoadmap() {
   }).join("");
 }
 
-window.setRoadmapFilter = function(f) {
-  uiState.roadmapFilter = f;
-  renderRoadmap();
-};
-
-window.toggleSession = function(id) {
-  workspace.completedSessions[id] = !workspace.completedSessions[id];
-  saveWorkspace();
-  renderRoadmap();
-};
-
+window.setRoadmapFilter = function(f) { state.roadmapFilter = f; renderRoadmap(); };
+window.toggleSession = function(id) { appData.completedSessions[id] = !appData.completedSessions[id]; saveAppData(); renderRoadmap(); };
 window.resetRoadmapProgress = function() {
   if (confirm("Đặt lại toàn bộ dấu tick tiến độ lộ trình?")) {
-    workspace.completedSessions = {};
-    saveWorkspace();
+    appData.completedSessions = {};
+    saveAppData();
     renderRoadmap();
   }
 };
-
 window.jumpToStudy = function(tab, filter) {
   if (tab === "vocab") {
-    uiState.vocabFilter.subject = filter || "ALL";
+    state.vocabFilter.subject = filter || "ALL";
     switchTab("vocab");
     return;
   }
-  if (!workspace.subjects[tab]) {
-    switchTab("roadmap");
-    return;
-  }
+  if (!appData.subjects[tab]) return;
   ensureSubjectState(tab);
-  if (filter === "essay" || filter === "short") {
-    uiState.subTabs[tab] = filter;
-  } else if (filter === "quiz") {
-    uiState.subTabs[tab] = "mcq";
-    uiState.quizState[tab].mode = "exam";
+  if (filter === "essay" || filter === "short") state.subTabs[tab] = filter;
+  else if (filter === "quiz") {
+    state.subTabs[tab] = "mcq";
+    state.quizState[tab].mode = "exam";
   } else {
-    uiState.subTabs[tab] = "mcq";
-    uiState.quizState[tab].module = filter || "ALL";
+    state.subTabs[tab] = "mcq";
+    state.quizState[tab].module = filter || "ALL";
   }
   switchTab(tab);
 };
 
 // ==========================================
-// 6. SUBJECT STUDY ENGINE (MCQ + SHORT + ESSAY)
+// 5. SUBJECTS: MCQ + SHORT + ESSAY (BẢN 1)
 // ==========================================
 function renderSubject(subj) {
   ensureSubjectState(subj);
-  const activeSub = uiState.subTabs[subj];
+  const activeSub = state.subTabs[subj];
   document.querySelectorAll(`#subtabs-${subj} .sub-btn`).forEach(b => b.classList.toggle("active", b.dataset.sub === activeSub));
   const target = document.getElementById(`content-${subj}`);
 
@@ -710,16 +567,15 @@ function renderSubject(subj) {
 }
 
 function renderMcqSection(subj, container) {
-  const qs = uiState.quizState[subj];
-  const allMcqs = workspace.subjects[subj].mcqs || [];
+  const qs = state.quizState[subj];
+  const allMcqs = appData.subjects[subj].mcqs || [];
   const modules = ["ALL", ...new Set(allMcqs.map(q => q.module).filter(Boolean))];
 
   let list = allMcqs;
-  if (qs.subset) {
-    list = allMcqs.filter(q => qs.subset.includes(q.id));
-  } else {
+  if (qs.subset) list = allMcqs.filter(q => qs.subset.includes(q.id));
+  else {
     if (qs.module !== "ALL") list = list.filter(q => q.module && q.module.includes(qs.module));
-    if (qs.mode === "wrong") list = list.filter(q => (workspace.wrongIds[subj] || []).includes(q.id));
+    if (qs.mode === "wrong") list = list.filter(q => (appData.wrongIds[subj] || []).includes(q.id));
     if (qs.search.trim()) {
       const kw = qs.search.toLowerCase();
       list = list.filter(q => q.q.toLowerCase().includes(kw) || (q.opts || []).some(o => o.text.toLowerCase().includes(kw)));
@@ -749,7 +605,7 @@ function renderMcqSection(subj, container) {
       <button class="chip ${qs.mode === 'study' && !qs.subset ? 'active' : ''}" onclick="setQuizMode('${subj}', 'study')">Chế độ Học (Hiện đáp án)</button>
       <button class="chip ${qs.mode === 'exam' && !qs.subset ? 'active' : ''}" onclick="setQuizMode('${subj}', 'exam')">Chế độ Tự luyện</button>
       ${mockCount > 0 ? `<button class="chip" onclick="startRandomMock('${subj}', ${mockCount})"><i class="fa-solid fa-shuffle"></i> Thi thử ${mockCount} câu ngẫu nhiên</button>` : ''}
-      <button class="chip ${qs.mode === 'wrong' ? 'active' : ''}" onclick="setQuizMode('${subj}', 'wrong')">Ôn câu sai (${(workspace.wrongIds[subj] || []).length})</button>
+      <button class="chip ${qs.mode === 'wrong' ? 'active' : ''}" onclick="setQuizMode('${subj}', 'wrong')">Ôn câu sai (${(appData.wrongIds[subj] || []).length})</button>
       <select onchange="setQuizModule('${subj}', this.value)">
         ${modules.map(m => `<option value="${escapeAttr(m)}" ${qs.module === m ? 'selected' : ''}>${m === 'ALL' ? 'Tất cả chuyên đề' : escapeHtml(m)}</option>`).join("")}
       </select>
@@ -780,9 +636,7 @@ function renderMcqSection(subj, container) {
                 if (showTruth) {
                   if ((q.ans || []).includes(o.key)) cls += " correct";
                   else if (picked.includes(o.key)) cls += " wrong";
-                } else if (picked.includes(o.key)) {
-                  cls += " selected";
-                }
+                } else if (picked.includes(o.key)) cls += " selected";
                 return `
                   <button class="${cls}" onclick="pickOption('${subj}', ${q.id}, '${escapeAttr(o.key)}', ${isMulti})">
                     <span class="opt-key">${escapeHtml(o.key)}.</span>
@@ -799,72 +653,51 @@ function renderMcqSection(subj, container) {
   `;
 }
 
-window.setQuizMode = function(subj, mode) {
-  uiState.quizState[subj].mode = mode;
-  uiState.quizState[subj].subset = null;
-  uiState.quizState[subj].submitted = false;
-  renderSubject(subj);
-};
-window.setQuizModule = function(subj, mod) {
-  uiState.quizState[subj].module = mod;
-  uiState.quizState[subj].subset = null;
-  renderSubject(subj);
-};
-window.setQuizSearch = function(subj, val) {
-  uiState.quizState[subj].search = val;
-  renderSubject(subj);
-};
+window.setQuizMode = function(subj, mode) { state.quizState[subj].mode = mode; state.quizState[subj].subset = null; state.quizState[subj].submitted = false; renderSubject(subj); };
+window.setQuizModule = function(subj, mod) { state.quizState[subj].module = mod; state.quizState[subj].subset = null; renderSubject(subj); };
+window.setQuizSearch = function(subj, val) { state.quizState[subj].search = val; renderSubject(subj); };
 window.startRandomMock = function(subj, count) {
-  const pool = [...(workspace.subjects[subj].mcqs || [])].sort(() => Math.random() - 0.5).slice(0, count).map(q => q.id);
-  uiState.quizState[subj].mode = "exam";
-  uiState.quizState[subj].subset = pool;
-  uiState.quizState[subj].userAns = {};
-  uiState.quizState[subj].submitted = false;
+  const pool = [...(appData.subjects[subj].mcqs || [])].sort(() => Math.random() - 0.5).slice(0, count).map(q => q.id);
+  state.quizState[subj].mode = "exam";
+  state.quizState[subj].subset = pool;
+  state.quizState[subj].userAns = {};
+  state.quizState[subj].submitted = false;
   renderSubject(subj);
 };
-window.resetQuiz = function(subj) {
-  uiState.quizState[subj].userAns = {};
-  uiState.quizState[subj].submitted = false;
-  renderSubject(subj);
-};
+window.resetQuiz = function(subj) { state.quizState[subj].userAns = {}; state.quizState[subj].submitted = false; renderSubject(subj); };
 window.pickOption = function(subj, qid, key, isMulti) {
-  const qs = uiState.quizState[subj];
+  const qs = state.quizState[subj];
   if (qs.mode === "study" || qs.submitted) return;
   const cur = qs.userAns[qid] || [];
-  if (isMulti) {
-    qs.userAns[qid] = cur.includes(key) ? cur.filter(k => k !== key) : [...cur, key];
-  } else {
-    qs.userAns[qid] = [key];
-  }
+  qs.userAns[qid] = isMulti ? (cur.includes(key) ? cur.filter(k => k !== key) : [...cur, key]) : [key];
   renderSubject(subj);
 };
 window.submitQuiz = function(subj) {
-  const qs = uiState.quizState[subj];
-  const allMcqs = workspace.subjects[subj].mcqs || [];
-  allMcqs.forEach(q => {
+  const qs = state.quizState[subj];
+  (appData.subjects[subj].mcqs || []).forEach(q => {
     if (qs.userAns[q.id]) {
       const picked = qs.userAns[q.id].slice().sort().join(",");
       const truth = (q.ans || []).slice().sort().join(",");
       if (picked !== truth) {
-        if (!workspace.wrongIds[subj].includes(q.id)) workspace.wrongIds[subj].push(q.id);
+        if (!appData.wrongIds[subj].includes(q.id)) appData.wrongIds[subj].push(q.id);
       } else {
-        workspace.wrongIds[subj] = workspace.wrongIds[subj].filter(id => id !== q.id);
+        appData.wrongIds[subj] = appData.wrongIds[subj].filter(id => id !== q.id);
       }
     }
   });
-  saveWorkspace();
+  saveAppData();
   qs.submitted = true;
   renderSubject(subj);
 };
 
 function renderShortSection(subj, container) {
-  const list = workspace.subjects[subj].short || [];
-  if (list.length === 0) {
+  const list = appData.subjects[subj].short || [];
+  if (!list.length) {
     container.innerHTML = `<div class="empty-state"><p class="muted">Môn này chưa có câu hỏi trả lời ngắn.</p></div>`;
     return;
   }
   container.innerHTML = `
-    <p class="muted" style="margin-bottom:0.9rem;">Chạm vào từng thẻ để lật xem đáp án chuẩn.</p>
+    <p class="muted" style="margin-bottom:0.9rem;">Bấm vào từng thẻ để lật xem đáp án chuẩn.</p>
     <div class="flash-grid">
       ${list.map(item => `
         <div class="flash-card" onclick="this.querySelector('.flash-back').hidden = !this.querySelector('.flash-back').hidden">
@@ -879,8 +712,8 @@ function renderShortSection(subj, container) {
 }
 
 function renderEssaySection(subj, container) {
-  const list = workspace.subjects[subj].essay || [];
-  if (list.length === 0) {
+  const list = appData.subjects[subj].essay || [];
+  if (!list.length) {
     container.innerHTML = `<div class="empty-state"><p class="muted">Môn này chưa có bài tập tự luận.</p></div>`;
     return;
   }
@@ -893,34 +726,28 @@ function renderEssaySection(subj, container) {
 }
 
 // ==========================================
-// 7. VOCABULARY SECTION
+// 6. VOCABULARY SECTION (BẢN 1)
 // ==========================================
 document.getElementById("subtabs-vocab").addEventListener("click", e => {
   const btn = e.target.closest(".sub-btn");
   if (!btn) return;
-  uiState.subTabs.vocab = btn.dataset.sub;
+  state.subTabs.vocab = btn.dataset.sub;
   renderVocab();
 });
 
 function renderVocab() {
-  const mode = uiState.subTabs.vocab || "table";
+  const mode = state.subTabs.vocab || "table";
   document.querySelectorAll("#subtabs-vocab .sub-btn").forEach(b => b.classList.toggle("active", b.dataset.sub === mode));
   const container = document.getElementById("content-vocab");
 
-  if (!workspace.vocab || workspace.vocab.length === 0) {
-    container.innerHTML = `
-      <div class="empty-state">
-        <i class="fa-solid fa-language"></i>
-        <h3>Chưa có danh sách từ vựng</h3>
-        <p class="muted">Tải file PDF tài liệu lên để AI Agent tự động trích xuất từ khóa và thuật ngữ chuyên ngành.</p>
-      </div>
-    `;
+  if (!appData.vocab.length) {
+    container.innerHTML = `<div class="empty-state"><p class="muted">Chưa có từ vựng. Hãy tải file PDF lên để AI tự động trích xuất.</p></div>`;
     return;
   }
 
-  const subjects = ["ALL", ...new Set(workspace.vocab.map(v => v.subject).filter(Boolean))];
-  const { subject, search } = uiState.vocabFilter;
-  const filtered = workspace.vocab.filter(v => {
+  const subjects = ["ALL", ...new Set(appData.vocab.map(v => v.subject).filter(Boolean))];
+  const { subject, search } = state.vocabFilter;
+  const filtered = appData.vocab.filter(v => {
     if (subject !== "ALL" && v.subject !== subject) return false;
     if (search.trim()) {
       const kw = search.toLowerCase();
@@ -931,11 +758,7 @@ function renderVocab() {
 
   const toolbar = `
     <div class="filter-bar">
-      ${subjects.map(s => `
-        <button class="chip ${subject === s ? 'active' : ''}" onclick="setVocabSubj('${escapeAttr(s)}')">
-          ${s === 'ALL' ? `Tất cả (${workspace.vocab.length})` : escapeHtml(s)}
-        </button>
-      `).join("")}
+      ${subjects.map(s => `<button class="chip ${subject === s ? 'active' : ''}" onclick="setVocabSubj('${escapeAttr(s)}')">${s === 'ALL' ? `Tất cả (${appData.vocab.length})` : escapeHtml(s)}</button>`).join("")}
       <input type="text" placeholder="Tra thuật ngữ / nghĩa..." value="${escapeAttr(search)}" oninput="setVocabSearch(this.value)" />
     </div>
   `;
@@ -973,8 +796,7 @@ function renderVocab() {
             <span class="subj-tag">${escapeHtml(v.subject || "")}</span>
             <div class="flash-front" style="margin-top:0.45rem;">${escapeHtml(v.term || "")}</div>
             <div class="flash-hint"><i class="fa-solid fa-rotate"></i> Chạm để xem nghĩa &amp; mẹo thi</div>
-            <div class="flash-back" hidden><strong>${escapeHtml(v.meaning || "")}</strong>
-${escapeHtml(v.clue || "")}</div>
+            <div class="flash-back" hidden><strong>${escapeHtml(v.meaning || "")}</strong>\n${escapeHtml(v.clue || "")}</div>
           </div>
         `).join("")}
       </div>
@@ -982,34 +804,27 @@ ${escapeHtml(v.clue || "")}</div>
   }
 }
 
-window.setVocabSubj = function(s) { uiState.vocabFilter.subject = s; renderVocab(); };
-window.setVocabSearch = function(val) { uiState.vocabFilter.search = val; renderVocab(); };
+window.setVocabSubj = function(s) { state.vocabFilter.subject = s; renderVocab(); };
+window.setVocabSearch = function(val) { state.vocabFilter.search = val; renderVocab(); };
 
 // ==========================================
-// 8. UTILITIES & INIT
+// 7. HELPERS & INIT
 // ==========================================
 function escapeHtml(str) {
-  return String(str ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+  return String(str ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 function escapeAttr(str) {
   return String(str ?? "").replace(/'/g, "\'").replace(/"/g, "&quot;");
 }
 
 function renderAll() {
-  renderDynamicNavAndPanels();
+  renderDynamicSubjects();
   renderExamStrip();
   renderRoadmap();
   renderVocab();
-  if (workspace.subjects[uiState.activeTab]) {
-    renderSubject(uiState.activeTab);
-  }
+  if (appData.subjects[state.activeTab]) renderSubject(state.activeTab);
 }
 
-initUploadUI();
+initDropzone();
 renderAll();
-switchTab(uiState.activeTab);
 setInterval(renderExamStrip, 30000);
