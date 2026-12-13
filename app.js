@@ -163,79 +163,65 @@ window.runAiPdfPipeline = async function() {
   btn.disabled = true;
 
   try {
-    updateProgress(15, "Đang đọc nội dung PDF...", `Đang trích xuất ${selectedPdfFiles.length} file tài liệu...`);
-    let combinedText = "";
-    for (let i = 0; i < selectedPdfFiles.length; i++) {
-      updateProgress(15 + Math.round(((i + 1) / selectedPdfFiles.length) * 30), `Đọc file ${i + 1}/${selectedPdfFiles.length}...`, selectedPdfFiles[i].name);
-      combinedText += await extractTextFromPdf(selectedPdfFiles[i]) + "\n";
-    }
+    updateProgress(10, "Kiểm tra kết nối Gemini AI...", "Đang tìm model khả dụng cho API Key của bạn...");
+    const activeModels = await getAvailableGeminiModels(apiKey);
 
-    if (combinedText.length > 180000) {
-      combinedText = combinedText.slice(0, 120000) + "\n...[LƯỢC BỚT PHẦN GIỮA]...\n" + combinedText.slice(-55000);
-    }
+    if (mode === "replace") appData = getEmptyData();
 
-    updateProgress(52, "AI đang phân tích & lập lộ trình...", "Đang bóc tách trắc nghiệm, câu hỏi ngắn, tự luận, từ vựng và lịch ôn...");
+    const extractedSummaries = [];
+    const totalFiles = selectedPdfFiles.length;
 
-    const prompt = `Bạn là trợ lý học tập đại học. Hãy đọc toàn bộ nội dung văn bản trích xuất từ các file PDF bên dưới, kết hợp ngày bắt đầu ôn (${startDate}) và ghi chú lịch thi (${scheduleNote || "Tự nhận diện trong tài liệu; nếu không có ngày thi cụ thể thì tự chia lịch ôn 7-10 ngày hợp lý"}), và trả về DUY NHẤT một JSON hợp lệ theo đúng schema sau:
+    for (let i = 0; i < totalFiles; i++) {
+      const file = selectedPdfFiles[i];
+      const basePct = 15 + Math.round((i / totalFiles) * 65);
+      updateProgress(basePct, `Đang đọc file ${i + 1}/${totalFiles}...`, file.name);
+
+      let pdfText = await extractTextFromPdf(file);
+      if (pdfText.length > 140000) {
+        pdfText = pdfText.slice(0, 95000) + "\n...[LƯỢC BỚT PHẦN GIỮA]...\n" + pdfText.slice(-40000);
+      }
+
+      updateProgress(basePct + Math.round(30 / totalFiles), `AI đang bóc tách môn ${i + 1}/${totalFiles}...`, `Phân tích câu hỏi & từ vựng từ ${file.name}`);
+
+      const subjectPrompt = `Bạn là trợ lý học tập đại học. Hãy đọc nội dung file PDF "${file.name}" và đối chiếu với ghi chú lịch thi (${scheduleNote || "Tự nhận diện trong PDF nếu có"}), trả về DUY NHẤT một JSON hợp lệ theo schema sau:
 
 {
-  "exams": [
-    {
-      "id": "ma_mon_khong_dau",
-      "code": "Mã môn (VD: DTE CS 231)",
-      "name": "Tên môn học",
-      "time": "HH:MM • DD/MM/YYYY",
-      "room": "Phòng thi (nếu không có ghi 'Tự cập nhật')",
-      "iso": "YYYY-MM-DDTHH:MM:00+07:00",
-      "tab": "ma_mon_khong_dau"
-    }
-  ],
-  "subjects": {
-    "ma_mon_khong_dau": {
-      "id": "ma_mon_khong_dau",
-      "code": "Mã môn",
-      "name": "Tên môn học",
-      "meta": "Ca thi & số lượng câu hỏi bóc tách được",
-      "mcqs": [
-        {
-          "id": 1,
-          "module": "Tên chương / chuyên đề",
-          "q": "Câu hỏi trắc nghiệm (giữ nguyên ngôn ngữ gốc của đề)",
-          "opts": [
-            { "key": "A", "text": "Lựa chọn A" },
-            { "key": "B", "text": "Lựa chọn B" },
-            { "key": "C", "text": "Lựa chọn C" },
-            { "key": "D", "text": "Lựa chọn D" }
-          ],
-          "ans": ["A"],
-          "exp": "Giải thích ngắn gọn bằng tiếng Việt"
-        }
-      ],
-      "short": [
-        { "id": 1, "q": "Câu hỏi trả lời ngắn", "ans": "Đáp án chuẩn" }
-      ],
-      "essay": [
-        { "id": 1, "title": "Tiêu đề câu tự luận", "body": "Đề bài & hướng dẫn giải chi tiết" }
-      ]
-    }
+  "exam": {
+    "id": "ma_mon_viet_thuong_khong_dau",
+    "code": "Mã môn (VD: DTE CS 231)",
+    "name": "Tên môn học đầy đủ",
+    "time": "HH:MM • DD/MM/YYYY (nếu có trong ghi chú hoặc PDF)",
+    "room": "Phòng thi (nếu có trong ghi chú hoặc PDF, không có ghi 'Tự cập nhật')",
+    "iso": "YYYY-MM-DDTHH:MM:00+07:00",
+    "tab": "ma_mon_viet_thuong_khong_dau"
   },
-  "roadmap": [
-    {
-      "date": "Thứ ..., DD/MM/YYYY",
-      "phase": "Giai đoạn X: Trọng tâm ôn tập (hoặc 'NGÀY THI: ...')",
-      "focus": "Tỷ trọng ôn trong ngày",
-      "sessions": [
-        {
-          "id": "d1-s1",
-          "time": "08:30 – 11:00",
-          "subject": "Mã môn",
-          "title": "Nội dung ôn tập chi tiết",
-          "targetTab": "ma_mon_khong_dau (hoặc 'vocab')",
-          "targetFilter": "Tên module cụ thể hoặc 'ALL', 'quiz', 'short', 'essay'"
-        }
-      ]
-    }
-  ],
+  "subject": {
+    "id": "ma_mon_viet_thuong_khong_dau",
+    "code": "Mã môn",
+    "name": "Tên môn học đầy đủ",
+    "meta": "Ca thi & số lượng câu hỏi đã bóc tách",
+    "mcqs": [
+      {
+        "id": 1,
+        "module": "Tên chương / chuyên đề",
+        "q": "Câu hỏi trắc nghiệm (giữ nguyên ngôn ngữ gốc của đề)",
+        "opts": [
+          { "key": "A", "text": "Lựa chọn A" },
+          { "key": "B", "text": "Lựa chọn B" },
+          { "key": "C", "text": "Lựa chọn C" },
+          { "key": "D", "text": "Lựa chọn D" }
+        ],
+        "ans": ["A"],
+        "exp": "Giải thích ngắn gọn bằng tiếng Việt"
+      }
+    ],
+    "short": [
+      { "id": 1, "q": "Câu hỏi trả lời ngắn", "ans": "Đáp án chuẩn" }
+    ],
+    "essay": [
+      { "id": 1, "title": "Tiêu đề câu tự luận", "body": "Đề bài & hướng dẫn giải chi tiết" }
+    ]
+  },
   "vocab": [
     {
       "subject": "Mã môn",
@@ -248,46 +234,87 @@ window.runAiPdfPipeline = async function() {
 }
 
 QUY TẮC:
-- Trích xuất tối đa toàn bộ câu hỏi trắc nghiệm, câu hỏi ngắn, tự luận có trong PDF. Nếu PDF chỉ là slide lý thuyết, hãy tự tạo bộ câu hỏi trắc nghiệm, câu hỏi ngắn, tự luận bám sát slide để luyện thi.
-- Chia lộ trình hợp lý từng ngày, tránh khung giờ bận nếu có ghi chú, gắn đúng targetTab & targetFilter để nút "Ôn ngay" hoạt động chính xác.
+- Trích xuất tối đa toàn bộ câu hỏi trắc nghiệm, câu hỏi ngắn, tự luận có trong file PDF này. Nếu file là slide lý thuyết chưa có câu hỏi, hãy tự biên soạn bộ câu hỏi trắc nghiệm, câu hỏi ngắn và tự luận bám sát nội dung file.
+- Bóc tách thêm 10-20 thuật ngữ/từ khóa quan trọng nhất của môn vào mảng "vocab".
 - Chỉ trả về JSON thuần, không bọc markdown.
 
 NỘI DUNG PDF:
-${combinedText}`;
+${pdfText}`;
 
-    const aiJson = await callGeminiApi(apiKey, prompt);
+      const resJson = await callGeminiApi(apiKey, subjectPrompt, activeModels);
 
-    updateProgress(92, "Đang cập nhật giao diện...", "Hoàn tất đồng bộ dữ liệu ôn thi...");
-    if (mode === "replace") appData = getEmptyData();
+      if (resJson.exam && resJson.exam.id) {
+        const idx = appData.exams.findIndex(e => e.id === resJson.exam.id);
+        if (idx >= 0) appData.exams[idx] = resJson.exam;
+        else appData.exams.push(resJson.exam);
+      }
 
-    if (Array.isArray(aiJson.exams)) {
-      aiJson.exams.forEach(ex => {
-        const idx = appData.exams.findIndex(e => e.id === ex.id);
-        if (idx >= 0) appData.exams[idx] = ex;
-        else appData.exams.push(ex);
-      });
-    }
-    if (aiJson.subjects) {
-      Object.entries(aiJson.subjects).forEach(([k, v]) => {
+      if (resJson.subject && resJson.subject.id) {
+        const k = resJson.subject.id;
         appData.subjects[k] = {
-          id: v.id || k,
-          code: v.code || k.toUpperCase(),
-          name: v.name || k,
-          meta: v.meta || "",
-          mcqs: Array.isArray(v.mcqs) ? v.mcqs : [],
-          short: Array.isArray(v.short) ? v.short : [],
-          essay: Array.isArray(v.essay) ? v.essay : []
+          id: k,
+          code: resJson.subject.code || k.toUpperCase(),
+          name: resJson.subject.name || k,
+          meta: resJson.subject.meta || "",
+          mcqs: Array.isArray(resJson.subject.mcqs) ? resJson.subject.mcqs : [],
+          short: Array.isArray(resJson.subject.short) ? resJson.subject.short : [],
+          essay: Array.isArray(resJson.subject.essay) ? resJson.subject.essay : []
         };
         ensureSubjectState(k);
-      });
-    }
-    if (Array.isArray(aiJson.roadmap)) {
-      appData.roadmap = mode === "replace" ? aiJson.roadmap : [...appData.roadmap, ...aiJson.roadmap];
-    }
-    if (Array.isArray(aiJson.vocab)) {
-      appData.vocab = mode === "replace" ? aiJson.vocab : [...appData.vocab, ...aiJson.vocab];
+
+        const modules = [...new Set(appData.subjects[k].mcqs.map(m => m.module).filter(Boolean))];
+        extractedSummaries.push({
+          id: k,
+          code: appData.subjects[k].code,
+          name: appData.subjects[k].name,
+          examTime: resJson.exam?.time || "",
+          mcqCount: appData.subjects[k].mcqs.length,
+          shortCount: appData.subjects[k].short.length,
+          essayCount: appData.subjects[k].essay.length,
+          modules
+        });
+      }
+
+      if (Array.isArray(resJson.vocab)) {
+        appData.vocab.push(...resJson.vocab);
+      }
     }
 
+    updateProgress(85, "AI đang lập lộ trình ôn tập tổng hợp...", "Sắp xếp lịch ôn từng ngày theo ngày thi & khung giờ rảnh...");
+
+    const roadmapPrompt = `Bạn là chuyên gia lập kế hoạch ôn thi đại học. Dựa vào danh sách các môn học đã bóc tách bên dưới, ngày bắt đầu ôn (${startDate}), và lịch thi / khung giờ bận (${scheduleNote || "Tự chia lịch hợp lý"}), hãy tạo lộ trình ôn tập chi tiết từng ngày từ ${startDate} đến ngày thi cuối cùng.
+
+DANH SÁCH MÔN & LỊCH THI:
+${JSON.stringify(extractedSummaries, null, 2)}
+
+Trả về DUY NHẤT JSON theo format:
+{
+  "roadmap": [
+    {
+      "date": "Thứ ..., DD/MM/YYYY",
+      "phase": "Giai đoạn X: Trọng tâm ôn tập (hoặc 'NGÀY THI: [Mã môn]')",
+      "focus": "Tỷ trọng ôn trong ngày",
+      "sessions": [
+        {
+          "id": "d1-s1",
+          "time": "08:30 – 11:00",
+          "subject": "Mã môn (VD: POS 351)",
+          "title": "Nội dung ôn tập cụ thể",
+          "targetTab": "id của môn trong danh sách trên (hoặc 'vocab')",
+          "targetFilter": "Tên module cụ thể hoặc 'ALL', 'quiz', 'short', 'essay'"
+        }
+      ]
+    }
+  ]
+}
+Chỉ trả về JSON thuần.`;
+
+    const roadmapJson = await callGeminiApi(apiKey, roadmapPrompt, activeModels);
+    if (Array.isArray(roadmapJson.roadmap)) {
+      appData.roadmap = roadmapJson.roadmap;
+    }
+
+    updateProgress(98, "Hoàn tất!", "Đang mở giao diện ôn tập...");
     saveAppData();
     selectedPdfFiles = [];
     renderFileList();
@@ -305,9 +332,29 @@ ${combinedText}`;
   }
 };
 
-async function callGeminiApi(apiKey, promptText) {
-  const models = ["gemini-2.5-flash", "gemini-2.0-flash"];
-  let lastErr = null;
+async function getAvailableGeminiModels(apiKey) {
+  const preferred = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3.8-flash", "gemini-2.5-pro"];
+  try {
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`);
+    if (!res.ok) return preferred;
+    const data = await res.json();
+    const available = (data.models || [])
+      .filter(m => (m.supportedGenerationMethods || []).includes("generateContent"))
+      .map(m => m.name.replace(/^models\//, ""))
+      .filter(name => !name.includes("2.0-flash") && !name.includes("1.5") && !name.includes("embedding") && !name.includes("vision"));
+
+    const ordered = preferred.filter(p => available.includes(p));
+    const others = available.filter(a => a.includes("flash") && !ordered.includes(a));
+    const combined = [...ordered, ...others];
+    return combined.length ? combined : preferred;
+  } catch (e) {
+    return preferred;
+  }
+}
+
+async function callGeminiApi(apiKey, promptText, modelsList) {
+  const models = modelsList && modelsList.length ? modelsList : ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3.8-flash"];
+  const errors = [];
   for (const model of models) {
     try {
       const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`, {
@@ -320,17 +367,17 @@ async function callGeminiApi(apiKey, promptText) {
       });
       if (!res.ok) {
         const errObj = await res.json().catch(() => ({}));
-        throw new Error(errObj.error?.message || `HTTP ${res.status}`);
+        throw new Error(`[${model}] ${errObj.error?.message || `HTTP ${res.status}`}`);
       }
       const data = await res.json();
       const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
-      if (!text) throw new Error("Không nhận được phản hồi từ AI.");
+      if (!text) throw new Error(`[${model}] Không nhận được phản hồi từ AI.`);
       return JSON.parse(text.replace(/^```json\s*/i, "").replace(/```\s*$/i, "").trim());
     } catch (e) {
-      lastErr = e;
+      errors.push(e.message || String(e));
     }
   }
-  throw lastErr;
+  throw new Error(errors.join(" | "));
 }
 
 window.clearAllWorkspaceData = function() {
