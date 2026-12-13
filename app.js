@@ -1,901 +1,1015 @@
-/* =========================================================
-   ONHK1Y2 EDITORIAL ENGINE · FULL WORKFLOW RESTORED
-   ========================================================= */
+// Configure PDF.js Worker
+if (window.pdfjsLib) {
+  pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+}
 
-(function () {
-  const STORAGE_KEY = "onhk1y2_full_editorial_v2";
-  const THEME_KEY = "onhk1y2_editorial_theme";
+const STORAGE_KEY = "onhk1y2_ai_workspace_v2";
+const API_KEY_STORAGE = "onhk1y2_gemini_api_key";
 
-  const data = window.STUDY_DATA || {};
-  const subjects = data.subjects || [];
-  const glossary = data.glossary || [];
-  const roadmap = data.roadmap || [];
-
-  if (!subjects.length) return;
-
-  function loadProgress() {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) return JSON.parse(raw);
-    } catch (e) {
-      console.warn("Không thể đọc dữ liệu tiến độ:", e);
-    }
-    return { subjects: {}, roadmapTasks: {} };
-  }
-
-  function saveProgress() {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state.progress));
-    } catch (e) {
-      console.warn("Không thể lưu tiến độ:", e);
-    }
-  }
-
-  function ensureSubjectProgress(subjectId) {
-    if (!state.progress.subjects[subjectId]) {
-      state.progress.subjects[subjectId] = {
-        mcq: {},
-        short: {},
-        essay: {}
-      };
-    }
-    return state.progress.subjects[subjectId];
-  }
-
-  const state = {
-    activeSubjectId: subjects[0].id,
-    activeTab: "quiz",
-    progress: loadProgress(),
-    quiz: {
-      chapter: "all",
-      mode: "practice",
-      wrongOnly: false,
-      pool: [],
-      currentIndex: 0,
-      timerSeconds: 1200,
-      timerInterval: null
-    }
+// Default empty workspace structure (populated dynamically by AI PDF Agent)
+function getDefaultWorkspace() {
+  return {
+    exams: [],       // [{ id, code, name, time, room, iso, tab }]
+    roadmap: [],     // [{ date, phase, focus, sessions: [{ id, time, subject, title, targetTab, targetFilter }] }]
+    subjects: {},    // { [tabId]: { id, code, name, meta, mcqs: [], short: [], essay: [] } }
+    vocab: [],       // [{ subject, group, term, meaning, clue }]
+    completedSessions: {},
+    wrongIds: {}
   };
+}
 
-  const dom = {
-    themeToggle: document.getElementById("themeToggle"),
-    navTabs: document.querySelectorAll(".nav-tab"),
-    tabViews: document.querySelectorAll(".tab-view"),
-    semesterProgressSummary: document.getElementById("semesterProgressSummary"),
-    countdownStrip: document.getElementById("countdownStrip"),
-    subjectGrid: document.getElementById("subjectGrid"),
-    activeSubjectBanner: document.getElementById("activeSubjectBanner"),
+let workspace = loadWorkspace();
+let selectedPdfFiles = [];
 
-    // Quiz
-    quizChapterFilter: document.getElementById("quizChapterFilter"),
-    quizModeSelect: document.getElementById("quizModeSelect"),
-    wrongOnlyBtn: document.getElementById("wrongOnlyBtn"),
-    wrongCountBadge: document.getElementById("wrongCountBadge"),
-    shuffleQuizBtn: document.getElementById("shuffleQuizBtn"),
-    hudQuestionIndex: document.getElementById("hudQuestionIndex"),
-    hudScore: document.getElementById("hudScore"),
-    hudTimerBox: document.getElementById("hudTimerBox"),
-    hudTimer: document.getElementById("hudTimer"),
-    quizContainer: document.getElementById("quizContainer"),
+const uiState = {
+  activeTab: workspace.exams.length > 0 ? "roadmap" : "upload",
+  roadmapFilter: "ALL",
+  subTabs: {},     // { [subjId]: "mcq" | "short" | "essay", vocab: "table" | "flashcard" }
+  quizState: {},   // { [subjId]: { mode, module, search, userAns, submitted, subset } }
+  vocabFilter: { subject: "ALL", search: "" }
+};
 
-    // Short
-    shortSearchInput: document.getElementById("shortSearchInput"),
-    shortMasteryFilter: document.getElementById("shortMasteryFilter"),
-    shortContainer: document.getElementById("shortContainer"),
+function loadWorkspace() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return { ...getDefaultWorkspace(), ...parsed };
+    }
+  } catch (e) {
+    console.error("Failed to parse workspace:", e);
+  }
+  return getDefaultWorkspace();
+}
 
-    // Essay
-    essayContainer: document.getElementById("essayContainer"),
+function saveWorkspace() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(workspace));
+  } catch (e) {
+    alert("Cảnh báo: Bộ nhớ trình duyệt gần đầy. Hãy bấm 'Xuất JSON' để sao lưu dữ liệu!");
+  }
+}
 
-    // Glossary
-    glossarySearchInput: document.getElementById("glossarySearchInput"),
-    glossaryCourseFilter: document.getElementById("glossaryCourseFilter"),
-    glossaryContainer: document.getElementById("glossaryContainer"),
+function ensureSubjectState(subjId) {
+  if (!uiState.subTabs[subjId]) uiState.subTabs[subjId] = "mcq";
+  if (!uiState.quizState[subjId]) {
+    uiState.quizState[subjId] = {
+      mode: "study",
+      module: "ALL",
+      search: "",
+      userAns: {},
+      submitted: false,
+      subset: null
+    };
+  }
+  if (!workspace.wrongIds[subjId]) workspace.wrongIds[subjId] = [];
+}
 
-    // Roadmap
-    checklistSummaryBadge: document.getElementById("checklistSummaryBadge"),
-    roadmapContainer: document.getElementById("roadmapContainer"),
+// ==========================================
+// 1. INITIALIZE UPLOAD UI & DRAG-AND-DROP
+// ==========================================
+function initUploadUI() {
+  const savedKey = localStorage.getItem(API_KEY_STORAGE) || "";
+  const keyInput = document.getElementById("geminiApiKey");
+  if (keyInput) keyInput.value = savedKey;
 
-    // Tools & Stats
-    cmTP: document.getElementById("cmTP"),
-    cmFP: document.getElementById("cmFP"),
-    cmFN: document.getElementById("cmFN"),
-    cmTN: document.getElementById("cmTN"),
-    cmResultsBox: document.getElementById("cmResultsBox"),
-    statsContainer: document.getElementById("statsContainer"),
-    resetProgressBtn: document.getElementById("resetProgressBtn")
-  };
-
-  // =========================================================
-  // THEME
-  // =========================================================
-  function initTheme() {
-    const saved = localStorage.getItem(THEME_KEY) || "light";
-    document.documentElement.setAttribute("data-theme", saved);
-    dom.themeToggle.querySelector("i").className =
-      saved === "dark" ? "fas fa-sun" : "fas fa-moon";
+  const dateInput = document.getElementById("studyStartDate");
+  if (dateInput && !dateInput.value) {
+    const today = new Date();
+    dateInput.value = today.toISOString().split("T")[0];
   }
 
-  dom.themeToggle.addEventListener("click", () => {
-    const current = document.documentElement.getAttribute("data-theme");
-    const next = current === "dark" ? "light" : "dark";
-    document.documentElement.setAttribute("data-theme", next);
-    localStorage.setItem(THEME_KEY, next);
-    dom.themeToggle.querySelector("i").className =
-      next === "dark" ? "fas fa-sun" : "fas fa-moon";
-  });
+  const dropzone = document.getElementById("pdfDropzone");
+  const fileInput = document.getElementById("pdfFileInput");
 
-  // =========================================================
-  // LIVE EXAM COUNTDOWN (4 SUBJECTS)
-  // =========================================================
-  function renderCountdowns() {
-    const now = Date.now();
-    dom.countdownStrip.innerHTML = subjects
-      .map((sub) => {
-        const target = new Date(sub.examDate).getTime();
-        const diff = target - now;
-        let timeStr = "Đã hoàn thành thi";
-        let isUrgent = false;
-
-        if (diff > 0) {
-          const days = Math.floor(diff / (1000 * 60 * 60 * 24));
-          const hours = Math.floor((diff / (1000 * 60 * 60)) % 24);
-          const mins = Math.floor((diff / (1000 * 60)) % 60);
-          const secs = Math.floor((diff / 1000) % 60);
-          timeStr = `${days}d ${String(hours).padStart(2, "0")}h ${String(mins).padStart(2, "0")}m ${String(secs).padStart(2, "0")}s`;
-          if (days <= 5) isUrgent = true;
-        }
-
-        return `
-          <div class="countdown-pill ${isUrgent ? "urgent" : ""}">
-            <div class="countdown-pill-top">
-              <span>${sub.code}</span>
-              <span>${sub.language}</span>
-            </div>
-            <div class="countdown-timer-val">${timeStr}</div>
-            <div class="countdown-venue">${sub.examDisplay}</div>
-          </div>
-        `;
-      })
-      .join("");
-  }
-
-  // =========================================================
-  // HELPERS & SUBJECT BENTO GRID
-  // =========================================================
-  function getActiveSubject() {
-    return subjects.find((s) => s.id === state.activeSubjectId) || subjects[0];
-  }
-
-  function calculateSubjectMastery(sub) {
-    const prog = ensureSubjectProgress(sub.id);
-    const total = sub.mcq.length + sub.shortAnswers.length + sub.essays.length;
-    if (!total) return 0;
-
-    const mcqCorrect = sub.mcq.filter((q) => prog.mcq[q.id]?.isCorrect).length;
-    const shortLearned = sub.shortAnswers.filter(
-      (s) => prog.short[s.id] === "easy" || prog.short[s.id] === "medium"
-    ).length;
-    const essayDone = sub.essays.filter((e) => prog.essay[e.id]).length;
-
-    return Math.round(((mcqCorrect + shortLearned + essayDone) / total) * 100);
-  }
-
-  function renderSubjectBentoGrid() {
-    let pctSum = 0;
-
-    dom.subjectGrid.innerHTML = subjects
-      .map((sub) => {
-        const pct = calculateSubjectMastery(sub);
-        pctSum += pct;
-        const isActive = sub.id === state.activeSubjectId;
-
-        return `
-          <button class="subject-card ${isActive ? "active" : ""}" data-subject-id="${sub.id}">
-            <div>
-              <div class="subject-card-top">
-                <span class="subject-code">${sub.code}</span>
-                <span class="lang-tag">${sub.language}</span>
-                <span class="subject-pct">${pct}%</span>
-              </div>
-              <div class="subject-name">${sub.name}</div>
-            </div>
-            <div>
-              <div class="subject-meta" style="margin-bottom: 6px;">
-                ${sub.mcq.length} TN · ${sub.shortAnswers.length} Barem · ${sub.essays.length} Tự luận
-              </div>
-              <div class="progress-track">
-                <div class="progress-fill" style="width: ${pct}%;"></div>
-              </div>
-            </div>
-          </button>
-        `;
-      })
-      .join("");
-
-    dom.semesterProgressSummary.textContent = `Tiến độ 4 môn: ${Math.round(pctSum / subjects.length)}%`;
-
-    dom.subjectGrid.querySelectorAll(".subject-card").forEach((card) => {
-      card.addEventListener("click", () => selectSubject(card.dataset.subjectId));
+  if (fileInput) {
+    fileInput.addEventListener("change", (e) => {
+      addPdfFiles(Array.from(e.target.files));
+      fileInput.value = "";
     });
   }
 
-  function renderActiveSubjectBanner() {
-    const sub = getActiveSubject();
-    const prog = ensureSubjectProgress(sub.id);
-    const mcqDone = Object.keys(prog.mcq).length;
-    const mcqCorrect = Object.values(prog.mcq).filter((x) => x.isCorrect).length;
+  if (dropzone) {
+    dropzone.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      dropzone.classList.add("dragover");
+    });
+    dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
+    dropzone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dropzone.classList.remove("dragover");
+      const files = Array.from(e.dataTransfer.files).filter(f => f.type === "application/pdf" || f.name.toLowerCase().endsWith(".pdf"));
+      addPdfFiles(files);
+    });
+  }
+}
 
-    dom.activeSubjectBanner.innerHTML = `
-      <div class="active-subject-title-group">
-        <div style="display:flex; gap:8px; align-items:center; margin-bottom:6px;">
-          <span class="subject-code">${sub.code}</span>
-          <span class="lang-tag">${sub.language}</span>
-          <span style="font-size:0.8rem; color:var(--text-muted); font-weight:600;">${sub.examDisplay}</span>
+function addPdfFiles(files) {
+  files.forEach(file => {
+    if (!selectedPdfFiles.some(f => f.name === file.name && f.size === file.size)) {
+      selectedPdfFiles.push(file);
+    }
+  });
+  renderUploadedFileList();
+}
+
+window.removePdfFile = function(idx) {
+  selectedPdfFiles.splice(idx, 1);
+  renderUploadedFileList();
+};
+
+function renderUploadedFileList() {
+  const container = document.getElementById("uploadedFileList");
+  if (!container) return;
+  if (selectedPdfFiles.length === 0) {
+    container.innerHTML = "";
+    return;
+  }
+  container.innerHTML = selectedPdfFiles.map((f, i) => `
+    <div class="file-item">
+      <div class="file-info">
+        <i class="fa-solid fa-file-pdf"></i>
+        <div style="min-width:0;">
+          <div class="file-name">${escapeHtml(f.name)}</div>
+          <div class="file-size">${(f.size / 1024 / 1024).toFixed(2)} MB</div>
         </div>
-        <h2>${sub.name}</h2>
-        <p>${sub.subtitle}</p>
       </div>
-      <div class="active-subject-badges">
-        <span class="stat-pill"><i class="fas fa-check-circle"></i>Đúng TN: ${mcqCorrect}/${sub.mcq.length} (đã làm ${mcqDone})</span>
-        <span class="stat-pill"><i class="fas fa-bolt"></i>Barem: ${sub.shortAnswers.length}</span>
-        <span class="stat-pill"><i class="fas fa-feather-pointed"></i>Tự luận: ${sub.essays.length}</span>
-      </div>
-    `;
+      <button class="remove-file-btn" onclick="removePdfFile(${i})"><i class="fa-solid fa-xmark"></i></button>
+    </div>
+  `).join("");
+}
+
+window.toggleApiKeyVisibility = function() {
+  const inp = document.getElementById("geminiApiKey");
+  const btn = document.getElementById("toggleKeyBtn");
+  if (inp.type === "password") {
+    inp.type = "text";
+    btn.innerHTML = '<i class="fa-solid fa-eye-slash"></i>';
+  } else {
+    inp.type = "password";
+    btn.innerHTML = '<i class="fa-solid fa-eye"></i>';
+  }
+};
+
+// ==========================================
+// 2. CLIENT-SIDE PDF EXTRACTION + GEMINI AI AGENT
+// ==========================================
+async function extractTextFromPdf(file) {
+  const arrayBuffer = await file.arrayBuffer();
+  const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+  let fullText = `
+=== TÀI LIỆU: ${file.name} (Tổng ${pdf.numPages} trang) ===
+`;
+  const maxPages = Math.min(pdf.numPages, 80); // Cap at 80 pages per PDF for speed
+  for (let pageNum = 1; pageNum <= maxPages; pageNum++) {
+    const page = await pdf.getPage(pageNum);
+    const content = await page.getTextContent();
+    const strings = content.items.map(item => item.str);
+    fullText += `[Trang ${pageNum}] ${strings.join(" ")}
+`;
+  }
+  return fullText;
+}
+
+function setProgress(pct, status, detail) {
+  const box = document.getElementById("agentProgressBox");
+  box.hidden = false;
+  document.getElementById("agentProgressFill").style.width = `${pct}%`;
+  document.getElementById("agentPercentText").textContent = `${pct}%`;
+  document.getElementById("agentStatusText").innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> ${status}`;
+  document.getElementById("agentDetailText").textContent = detail;
+}
+
+window.runAiPdfPipeline = async function() {
+  const apiKey = document.getElementById("geminiApiKey").value.trim();
+  if (!apiKey) {
+    alert("Vui lòng nhập Gemini API Key để Agent có thể phân tích tài liệu!");
+    document.getElementById("geminiApiKey").focus();
+    return;
+  }
+  if (selectedPdfFiles.length === 0) {
+    alert("Vui lòng chọn ít nhất 1 file PDF tài liệu ôn thi!");
+    return;
   }
 
-  function selectSubject(subjectId) {
-    state.activeSubjectId = subjectId;
-    state.quiz.chapter = "all";
-    state.quiz.wrongOnly = false;
-    dom.wrongOnlyBtn.classList.remove("active");
-    dom.shortSearchInput.value = "";
-    dom.shortMasteryFilter.value = "all";
+  localStorage.setItem(API_KEY_STORAGE, apiKey);
+  const startDate = document.getElementById("studyStartDate").value || new Date().toISOString().split("T")[0];
+  const scheduleNote = document.getElementById("examScheduleNote").value.trim();
+  const mode = document.getElementById("studyModeSelect").value;
 
-    populateChapterFilter();
-    rebuildQuizPool(false);
-    renderAll();
-  }
+  const btn = document.getElementById("analyzeBtn");
+  btn.disabled = true;
 
-  // =========================================================
-  // TAB NAVIGATION
-  // =========================================================
-  dom.navTabs.forEach((btn) => {
-    btn.addEventListener("click", () => {
-      state.activeTab = btn.dataset.tab;
-      dom.navTabs.forEach((b) => b.classList.toggle("active", b === btn));
-      dom.tabViews.forEach((view) => {
-        view.classList.toggle("active", view.id === `view-${state.activeTab}`);
-      });
-
-      if (state.activeTab === "tools") {
-        renderConfusionMatrix();
-        renderStatsView();
-      }
-    });
-  });
-
-  // =========================================================
-  // QUIZ ENGINE
-  // =========================================================
-  function populateChapterFilter() {
-    const sub = getActiveSubject();
-    const chapters = [...new Set(sub.mcq.map((q) => q.chapter))];
-    dom.quizChapterFilter.innerHTML =
-      `<option value="all">Tất cả chuyên đề (${sub.mcq.length} câu)</option>` +
-      chapters.map((ch) => `<option value="${ch}">${ch}</option>`).join("");
-  }
-
-  function rebuildQuizPool(shuffle = false) {
-    const sub = getActiveSubject();
-    const prog = ensureSubjectProgress(sub.id);
-
-    let list = [...sub.mcq];
-    if (state.quiz.chapter !== "all") {
-      list = list.filter((q) => q.chapter === state.quiz.chapter);
-    }
-    if (state.quiz.wrongOnly) {
-      list = list.filter((q) => prog.mcq[q.id] && !prog.mcq[q.id].isCorrect);
-    }
-
-    if (shuffle) {
-      for (let i = list.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [list[i], list[j]] = [list[j], list[i]];
-      }
-    }
-
-    state.quiz.pool = list;
-    state.quiz.currentIndex = 0;
-
-    const wrongCount = sub.mcq.filter((q) => prog.mcq[q.id] && !prog.mcq[q.id].isCorrect).length;
-    dom.wrongCountBadge.textContent = wrongCount;
-  }
-
-  function startOrStopExamTimer() {
-    if (state.quiz.timerInterval) {
-      clearInterval(state.quiz.timerInterval);
-      state.quiz.timerInterval = null;
+  try {
+    setProgress(12, "Đang trích xuất nội dung từ các file PDF...", `Đang đọc ${selectedPdfFiles.length} file tài liệu trên trình duyệt...`);
+    let combinedDocsText = "";
+    for (let i = 0; i < selectedPdfFiles.length; i++) {
+      setProgress(12 + Math.round(((i + 1) / selectedPdfFiles.length) * 28), `Đang đọc file ${i + 1}/${selectedPdfFiles.length}...`, selectedPdfFiles[i].name);
+      const docText = await extractTextFromPdf(selectedPdfFiles[i]);
+      combinedDocsText += docText + "
+";
     }
 
-    if (state.quiz.mode === "exam") {
-      dom.hudTimerBox.style.display = "flex";
-      state.quiz.timerSeconds = 20 * 60;
-      updateTimerDisplay();
-      state.quiz.timerInterval = setInterval(() => {
-        state.quiz.timerSeconds--;
-        updateTimerDisplay();
-        if (state.quiz.timerSeconds <= 0) {
-          clearInterval(state.quiz.timerInterval);
-          alert("Hết thời gian thi thử 20 phút!");
-        }
-      }, 1000);
-    } else {
-      dom.hudTimerBox.style.display = "none";
-    }
-  }
-
-  function updateTimerDisplay() {
-    const m = String(Math.floor(state.quiz.timerSeconds / 60)).padStart(2, "0");
-    const s = String(state.quiz.timerSeconds % 60).padStart(2, "0");
-    dom.hudTimer.textContent = `${m}:${s}`;
-  }
-
-  function renderQuizView() {
-    const sub = getActiveSubject();
-    const prog = ensureSubjectProgress(sub.id);
-    const pool = state.quiz.pool;
-
-    const wrongCount = sub.mcq.filter((q) => prog.mcq[q.id] && !prog.mcq[q.id].isCorrect).length;
-    dom.wrongCountBadge.textContent = wrongCount;
-
-    const answeredInPool = pool.filter((q) => prog.mcq[q.id]).length;
-    const correctInPool = pool.filter((q) => prog.mcq[q.id]?.isCorrect).length;
-    dom.hudScore.textContent = `${correctInPool} / ${answeredInPool}`;
-
-    if (!pool.length) {
-      dom.hudQuestionIndex.textContent = "0 / 0";
-      dom.quizContainer.innerHTML = `
-        <div class="empty-state">
-          <p><strong>Không có câu hỏi nào khớp với bộ lọc hiện tại.</strong></p>
-        </div>
-      `;
-      return;
+    // Trim if extremely huge (>180k chars) while keeping beginning & end intact
+    if (combinedDocsText.length > 180000) {
+      combinedDocsText = combinedDocsText.slice(0, 120000) + "
+...[LƯỢC BỚT PHẦN GIỮA DO FILE QUÁ DÀI]...
+" + combinedDocsText.slice(-55000);
     }
 
-    if (state.quiz.currentIndex >= pool.length) state.quiz.currentIndex = 0;
+    setProgress(48, "AI Agent đang phân tích cấu trúc đề & lập lộ trình...", "Đang bóc tách câu hỏi trắc nghiệm, câu hỏi ngắn, tự luận, từ vựng và chia khung giờ ôn...");
 
-    const q = pool[state.quiz.currentIndex];
-    const userRecord = prog.mcq[q.id];
-    const letters = ["A", "B", "C", "D"];
+    const prompt = buildAgentPrompt(combinedDocsText, startDate, scheduleNote);
+    const aiResult = await callGeminiJsonApi(apiKey, prompt);
 
-    dom.hudQuestionIndex.textContent = `${state.quiz.currentIndex + 1} / ${pool.length}`;
+    setProgress(90, "Đang đồng bộ giao diện & lưu dữ liệu...", "Đang tạo các tab môn học, bộ đếm ngược và lịch ôn tập...");
 
-    dom.quizContainer.innerHTML = `
-      <article class="quiz-card">
-        <span class="quiz-chapter-tag">${q.chapter}</span>
-        <div class="quiz-question-text">Q${state.quiz.currentIndex + 1}. ${q.question}</div>
+    applyAiResultToWorkspace(aiResult, mode);
+    saveWorkspace();
 
-        <div class="options-list">
-          ${q.options
-            .map((opt, idx) => {
-              let cls = "option-btn";
-              if (userRecord) {
-                if (idx === q.answer) cls += " correct";
-                else if (idx === userRecord.selected) cls += " wrong";
-              }
-              return `
-                <button class="${cls}" data-opt-idx="${idx}">
-                  <span class="option-letter">${letters[idx]}</span>
-                  <span>${opt}</span>
-                </button>
-              `;
-            })
-            .join("")}
-        </div>
-
-        ${
-          userRecord
-            ? `
-          <div class="explanation-box">
-            <strong><i class="fas fa-book-open"></i> Explanation / Giải thích:</strong>
-            ${q.explanation}
-          </div>
-        `
-            : ""
-        }
-
-        <div class="quiz-nav-footer">
-          <button class="btn-outline" id="prevQuestionBtn" ${state.quiz.currentIndex === 0 ? "disabled" : ""}>
-            <i class="fas fa-arrow-left"></i> Câu trước
-          </button>
-
-          ${
-            userRecord
-              ? `<button class="btn-outline" id="retrySingleBtn"><i class="fas fa-rotate-right"></i> Làm lại câu này</button>`
-              : `<span></span>`
-          }
-
-          <button class="btn-primary" id="nextQuestionBtn" ${
-            state.quiz.currentIndex === pool.length - 1 ? "disabled" : ""
-          }>
-            Câu tiếp <i class="fas fa-arrow-right"></i>
-          </button>
-        </div>
-      </article>
-    `;
-
-    dom.quizContainer.querySelectorAll(".option-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const selectedIdx = Number(btn.dataset.optIdx);
-        prog.mcq[q.id] = {
-          selected: selectedIdx,
-          isCorrect: selectedIdx === q.answer
-        };
-        saveProgress();
-        renderSubjectBentoGrid();
-        renderActiveSubjectBanner();
-        renderQuizView();
-      });
-    });
-
-    const prevBtn = document.getElementById("prevQuestionBtn");
-    const nextBtn = document.getElementById("nextQuestionBtn");
-    const retryBtn = document.getElementById("retrySingleBtn");
-
-    if (prevBtn) {
-      prevBtn.addEventListener("click", () => {
-        if (state.quiz.currentIndex > 0) {
-          state.quiz.currentIndex--;
-          renderQuizView();
-        }
-      });
-    }
-
-    if (nextBtn) {
-      nextBtn.addEventListener("click", () => {
-        if (state.quiz.currentIndex < pool.length - 1) {
-          state.quiz.currentIndex++;
-          renderQuizView();
-        }
-      });
-    }
-
-    if (retryBtn) {
-      retryBtn.addEventListener("click", () => {
-        delete prog.mcq[q.id];
-        saveProgress();
-        renderSubjectBentoGrid();
-        renderActiveSubjectBanner();
-        renderQuizView();
-      });
-    }
-  }
-
-  dom.quizChapterFilter.addEventListener("change", (e) => {
-    state.quiz.chapter = e.target.value;
-    rebuildQuizPool(false);
-    renderQuizView();
-  });
-
-  dom.quizModeSelect.addEventListener("change", (e) => {
-    state.quiz.mode = e.target.value;
-    if (state.quiz.mode === "exam") rebuildQuizPool(true);
-    startOrStopExamTimer();
-    renderQuizView();
-  });
-
-  dom.wrongOnlyBtn.addEventListener("click", () => {
-    state.quiz.wrongOnly = !state.quiz.wrongOnly;
-    dom.wrongOnlyBtn.classList.toggle("active", state.quiz.wrongOnly);
-    rebuildQuizPool(false);
-    renderQuizView();
-  });
-
-  dom.shuffleQuizBtn.addEventListener("click", () => {
-    rebuildQuizPool(true);
-    renderQuizView();
-  });
-
-  document.addEventListener("keydown", (e) => {
-    if (state.activeTab !== "quiz") return;
-    if (["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement?.tagName)) return;
-
-    const keyMap = { "1": 0, "2": 1, "3": 2, "4": 3, a: 0, b: 1, c: 2, d: 3 };
-    const lower = e.key.toLowerCase();
-
-    if (lower in keyMap) {
-      const optBtns = dom.quizContainer.querySelectorAll(".option-btn");
-      if (optBtns[keyMap[lower]]) optBtns[keyMap[lower]].click();
-    } else if (e.key === "ArrowRight") {
-      const nextBtn = document.getElementById("nextQuestionBtn");
-      if (nextBtn && !nextBtn.disabled) nextBtn.click();
-    } else if (e.key === "ArrowLeft") {
-      const prevBtn = document.getElementById("prevQuestionBtn");
-      if (prevBtn && !prevBtn.disabled) prevBtn.click();
-    }
-  });
-
-  // =========================================================
-  // SHORT ANSWER BAREM
-  // =========================================================
-  function renderShortView() {
-    const sub = getActiveSubject();
-    const prog = ensureSubjectProgress(sub.id);
-    const keyword = dom.shortSearchInput.value.trim().toLowerCase();
-    const filter = dom.shortMasteryFilter.value;
-
-    const items = sub.shortAnswers.filter((item) => {
-      const rating = prog.short[item.id] || "unrated";
-      if (filter !== "all" && rating !== filter) return false;
-      if (keyword) {
-        const hay = `${item.question} ${item.answer} ${(item.keywords || []).join(" ")}`.toLowerCase();
-        if (!hay.includes(keyword)) return false;
-      }
-      return true;
-    });
-
-    if (!items.length) {
-      dom.shortContainer.innerHTML = `<div class="empty-state" style="grid-column:1/-1;"><p>Không tìm thấy thẻ Barem phù hợp.</p></div>`;
-      return;
-    }
-
-    dom.shortContainer.innerHTML = items
-      .map((item) => {
-        const rating = prog.short[item.id] || "";
-        return `
-          <article class="recall-card" data-short-id="${item.id}">
-            <div>
-              <span class="quiz-chapter-tag">${item.chapter}</span>
-              <h3 class="recall-q">${item.question}</h3>
-            </div>
-
-            <div class="recall-answer-panel hidden" id="ans-${item.id}">
-              <div style="white-space: pre-line;">${item.answer}</div>
-              ${
-                item.keywords?.length
-                  ? `<div class="recall-keywords">${item.keywords
-                      .map((kw) => `<span class="keyword-chip"># ${kw}</span>`)
-                      .join("")}</div>`
-                  : ""
-              }
-            </div>
-
-            <div class="recall-actions">
-              <button class="btn-outline toggle-barem-btn" data-target="ans-${item.id}">
-                <i class="fas fa-eye"></i> Hiện Barem
-              </button>
-
-              <div class="rating-pills">
-                <button class="rate-btn ${rating === "hard" ? "active" : ""}" data-rate="hard">Chưa nhớ</button>
-                <button class="rate-btn ${rating === "medium" ? "active" : ""}" data-rate="medium">Tạm ổn</button>
-                <button class="rate-btn ${rating === "easy" ? "active" : ""}" data-rate="easy">Đã thuộc</button>
-              </div>
-            </div>
-          </article>
-        `;
-      })
-      .join("");
-
-    dom.shortContainer.querySelectorAll(".toggle-barem-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const panel = document.getElementById(btn.dataset.target);
-        const isHidden = panel.classList.toggle("hidden");
-        btn.innerHTML = isHidden
-          ? `<i class="fas fa-eye"></i> Hiện Barem`
-          : `<i class="fas fa-eye-slash"></i> Ẩn Barem`;
-      });
-    });
-
-    dom.shortContainer.querySelectorAll(".rate-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const shortId = btn.closest(".recall-card").dataset.shortId;
-        prog.short[shortId] = btn.dataset.rate;
-        saveProgress();
-        renderSubjectBentoGrid();
-        renderShortView();
-      });
-    });
-  }
-
-  dom.shortSearchInput.addEventListener("input", renderShortView);
-  dom.shortMasteryFilter.addEventListener("change", renderShortView);
-
-  // =========================================================
-  // ESSAY RUBRICS
-  // =========================================================
-  function renderEssayView() {
-    const sub = getActiveSubject();
-    const prog = ensureSubjectProgress(sub.id);
-
-    dom.essayContainer.innerHTML = sub.essays
-      .map((es, index) => {
-        const isDone = Boolean(prog.essay[es.id]);
-        return `
-          <article class="essay-card">
-            <div class="essay-header" data-essay-toggle="${es.id}">
-              <div>
-                <span class="quiz-chapter-tag">Essay / Tự luận ${index + 1}</span>
-                <h3>${es.title}</h3>
-              </div>
-              <button class="btn-outline" type="button">
-                <i class="fas fa-chevron-down"></i> Barem chi tiết
-              </button>
-            </div>
-
-            <div class="essay-body hidden" id="essay-body-${es.id}">
-              <ol class="rubric-list">
-                ${es.rubric.map((point) => `<li>${point}</li>`).join("")}
-              </ol>
-              ${
-                es.note
-                  ? `<div class="explanation-box"><strong>Lưu ý ăn điểm tối đa:</strong>${es.note}</div>`
-                  : ""
-              }
-              <div style="margin-top: 14px; display: flex; justify-content: flex-end;">
-                <button class="btn-primary mark-essay-btn" data-essay-id="${es.id}">
-                  <i class="fas ${isDone ? "fa-circle-check" : "fa-check"}"></i>
-                  ${isDone ? "Đã thuộc dàn ý" : "Đánh dấu đã ôn xong"}
-                </button>
-              </div>
-            </div>
-          </article>
-        `;
-      })
-      .join("");
-
-    dom.essayContainer.querySelectorAll("[data-essay-toggle]").forEach((hdr) => {
-      hdr.addEventListener("click", () => {
-        document.getElementById(`essay-body-${hdr.dataset.essayToggle}`).classList.toggle("hidden");
-      });
-    });
-
-    dom.essayContainer.querySelectorAll(".mark-essay-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const id = btn.dataset.essayId;
-        prog.essay[id] = !prog.essay[id];
-        saveProgress();
-        renderSubjectBentoGrid();
-        renderEssayView();
-      });
-    });
-  }
-
-  // =========================================================
-  // ENGLISH - VIETNAMESE TECHNICAL GLOSSARY
-  // =========================================================
-  function speakEnglishTerm(text) {
-    if (!("speechSynthesis" in window)) return;
-    window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(text);
-    utter.lang = "en-US";
-    utter.rate = 0.95;
-    window.speechSynthesis.speak(utter);
-  }
-
-  function renderGlossaryView() {
-    const query = dom.glossarySearchInput.value.trim().toLowerCase();
-    const courseFilter = dom.glossaryCourseFilter.value;
-
-    const filtered = glossary.filter((item) => {
-      if (courseFilter !== "all" && item.courseId !== courseFilter) return false;
-      if (query) {
-        const hay = `${item.term} ${item.vi} ${item.definition}`.toLowerCase();
-        if (!hay.includes(query)) return false;
-      }
-      return true;
-    });
-
-    if (!filtered.length) {
-      dom.glossaryContainer.innerHTML = `<div class="empty-state" style="grid-column:1/-1;"><p>Không tìm thấy thuật ngữ phù hợp.</p></div>`;
-      return;
-    }
-
-    dom.glossaryContainer.innerHTML = filtered
-      .map(
-        (item) => `
-        <article class="recall-card">
-          <div>
-            <div class="glossary-header">
-              <span class="subject-code">${item.courseCode}</span>
-              <button class="icon-btn speak-term-btn" data-term="${item.term}" title="Nghe phát âm tiếng Anh">
-                <i class="fas fa-volume-high"></i>
-              </button>
-            </div>
-            <div class="glossary-term" style="margin-top: 8px;">${item.term}</div>
-            <div class="glossary-vi">${item.vi}</div>
-            <p class="glossary-def">${item.definition}</p>
-          </div>
-        </article>
-      `
-      )
-      .join("");
-
-    dom.glossaryContainer.querySelectorAll(".speak-term-btn").forEach((btn) => {
-      btn.addEventListener("click", () => speakEnglishTerm(btn.dataset.term));
-    });
-  }
-
-  dom.glossarySearchInput.addEventListener("input", renderGlossaryView);
-  dom.glossaryCourseFilter.addEventListener("change", renderGlossaryView);
-
-  // =========================================================
-  // 15-DAY ROADMAP CHECKLIST
-  // =========================================================
-  function renderRoadmapView() {
-    let totalTasks = 0;
-    let doneTasks = 0;
-
-    dom.roadmapContainer.innerHTML = roadmap
-      .map((day) => {
-        const dayDoneCount = day.tasks.filter((t) => state.progress.roadmapTasks[t.id]).length;
-        totalTasks += day.tasks.length;
-        doneTasks += dayDoneCount;
-        const isDayComplete = dayDoneCount === day.tasks.length;
-
-        return `
-          <article class="day-card ${day.isExam ? "exam-day" : ""} ${isDayComplete ? "completed" : ""}">
-            <div class="day-card-top">
-              <span class="subject-code">${day.dateLabel}</span>
-              <span class="lang-tag">${day.badge}</span>
-            </div>
-            <h3 class="day-title">${day.title}</h3>
-            <ul class="task-list">
-              ${day.tasks
-                .map((t) => {
-                  const checked = Boolean(state.progress.roadmapTasks[t.id]);
-                  return `
-                    <li>
-                      <label class="task-item ${checked ? "done" : ""}">
-                        <input type="checkbox" data-task-id="${t.id}" ${checked ? "checked" : ""} />
-                        <span>${t.text}</span>
-                      </label>
-                    </li>
-                  `;
-                })
-                .join("")}
-            </ul>
-          </article>
-        `;
-      })
-      .join("");
-
-    dom.checklistSummaryBadge.innerHTML = `<i class="fas fa-check-double"></i> Hoàn thành: ${doneTasks} / ${totalTasks} mục tiêu`;
-
-    dom.roadmapContainer.querySelectorAll("input[type='checkbox']").forEach((cb) => {
-      cb.addEventListener("change", () => {
-        state.progress.roadmapTasks[cb.dataset.taskId] = cb.checked;
-        saveProgress();
-        renderRoadmapView();
-      });
-    });
-  }
-
-  // =========================================================
-  // CONFUSION MATRIX CALCULATOR & STATS
-  // =========================================================
-  function renderConfusionMatrix() {
-    const tp = Math.max(0, Number(dom.cmTP.value) || 0);
-    const fp = Math.max(0, Number(dom.cmFP.value) || 0);
-    const fn = Math.max(0, Number(dom.cmFN.value) || 0);
-    const tn = Math.max(0, Number(dom.cmTN.value) || 0);
-
-    const total = tp + fp + fn + tn;
-    const accuracy = total > 0 ? (tp + tn) / total : 0;
-    const precision = tp + fp > 0 ? tp / (tp + fp) : 0;
-    const recall = tp + fn > 0 ? tp / (tp + fn) : 0;
-    const f1 = precision + recall > 0 ? (2 * precision * recall) / (precision + recall) : 0;
-
-    const metrics = [
-      {
-        label: "Accuracy",
-        val: `${(accuracy * 100).toFixed(2)}%`,
-        formula: `(TP + TN) / Total = (${tp} + ${tn}) / ${total}`
-      },
-      {
-        label: "Precision",
-        val: `${(precision * 100).toFixed(2)}%`,
-        formula: `TP / (TP + FP) = ${tp} / ${tp + fp}`
-      },
-      {
-        label: "Recall (Sensitivity)",
-        val: `${(recall * 100).toFixed(2)}%`,
-        formula: `TP / (TP + FN) = ${tp} / ${tp + fn}`
-      },
-      {
-        label: "F1-Score",
-        val: `${(f1 * 100).toFixed(2)}%`,
-        formula: `2 × (P × R) / (P + R) = ${f1.toFixed(4)}`
-      }
-    ];
-
-    dom.cmResultsBox.innerHTML = metrics
-      .map(
-        (m) => `
-        <div class="cm-metric-card">
-          <div class="cm-metric-label">${m.label}</div>
-          <div class="cm-metric-value">${m.val}</div>
-          <div class="cm-metric-formula">${m.formula}</div>
-        </div>
-      `
-      )
-      .join("");
-  }
-
-  [dom.cmTP, dom.cmFP, dom.cmFN, dom.cmTN].forEach((input) => {
-    input.addEventListener("input", renderConfusionMatrix);
-  });
-
-  function renderStatsView() {
-    dom.statsContainer.innerHTML = subjects
-      .map((sub) => {
-        const prog = ensureSubjectProgress(sub.id);
-        const pct = calculateSubjectMastery(sub);
-        const mcqDone = Object.keys(prog.mcq).length;
-        const mcqCorrect = Object.values(prog.mcq).filter((x) => x.isCorrect).length;
-        const shortEasy = Object.values(prog.short).filter((r) => r === "easy").length;
-        const shortHard = Object.values(prog.short).filter((r) => r === "hard").length;
-        const essayDone = Object.values(prog.essay).filter(Boolean).length;
-
-        return `
-          <div class="stats-course-card">
-            <div class="subject-card-top">
-              <span class="subject-code">${sub.code}</span>
-              <span class="subject-pct">${pct}% hoàn thành</span>
-            </div>
-            <h3>${sub.name}</h3>
-            <div class="progress-track" style="margin-bottom: 14px;">
-              <div class="progress-fill" style="width: ${pct}%;"></div>
-            </div>
-            <div class="stats-row">
-              <span>Trắc nghiệm đã làm</span>
-              <strong>${mcqDone} / ${sub.mcq.length}</strong>
-            </div>
-            <div class="stats-row">
-              <span>Trắc nghiệm trả lời đúng</span>
-              <strong style="color: var(--accent-moss);">${mcqCorrect} câu</strong>
-            </div>
-            <div class="stats-row">
-              <span>Barem đã thuộc / Chưa nhớ</span>
-              <strong>${shortEasy} thuộc · ${shortHard} chưa nhớ</strong>
-            </div>
-            <div class="stats-row">
-              <span>Tự luận trọng tâm</span>
-              <strong>${essayDone} / ${sub.essays.length} chủ đề</strong>
-            </div>
-          </div>
-        `;
-      })
-      .join("");
-  }
-
-  dom.resetProgressBtn.addEventListener("click", () => {
-    if (confirm("Bạn có chắc muốn xóa toàn bộ tiến độ ôn tập của 4 môn học và Checklist 15 ngày?")) {
-      state.progress = { subjects: {}, roadmapTasks: {} };
-      saveProgress();
-      rebuildQuizPool(false);
+    setProgress(100, "Hoàn tất! Đã tạo xong lộ trình & ngân hàng ôn thi.", "Đang chuyển sang tab Lộ Trình & Lịch Thi...");
+    setTimeout(() => {
+      document.getElementById("agentProgressBox").hidden = true;
+      btn.disabled = false;
+      selectedPdfFiles = [];
+      renderUploadedFileList();
       renderAll();
-      renderStatsView();
-    }
-  });
+      switchTab("roadmap");
+    }, 800);
 
-  // =========================================================
-  // INITIALIZE
-  // =========================================================
-  function renderAll() {
-    renderCountdowns();
-    renderSubjectBentoGrid();
-    renderActiveSubjectBanner();
-    renderQuizView();
-    renderShortView();
-    renderEssayView();
-    renderGlossaryView();
-    renderRoadmapView();
-    renderConfusionMatrix();
+  } catch (err) {
+    console.error(err);
+    btn.disabled = false;
+    document.getElementById("agentStatusText").innerHTML = `<i class="fa-solid fa-triangle-exclamation" style="color:var(--danger)"></i> Lỗi phân tích`;
+    document.getElementById("agentDetailText").textContent = err.message || "Không thể kết nối Gemini API. Kiểm tra lại API Key hoặc thử lại.";
+    alert("Lỗi khi phân tích tài liệu: " + (err.message || err));
+  }
+};
+
+function buildAgentPrompt(docsText, startDate, scheduleNote) {
+  return `Bạn là một Chuyên gia Thiết kế Lộ trình Ôn thi Đại học & Trợ lý AI Phân tích Học liệu.
+Nhiệm vụ của bạn là đọc toàn bộ nội dung văn bản trích xuất từ các file PDF tài liệu bên dưới, kết hợp với ngày bắt đầu ôn (${startDate}) và ghi chú lịch thi (${scheduleNote || "Tự nhận diện trong tài liệu; nếu tài liệu không ghi ngày thi cụ thể thì tự giả định các ca thi cách nhau 2-3 ngày bắt đầu sau ngày bắt đầu ôn 4 ngày"}), để xuất ra một đối tượng JSON duy nhất theo ĐÚNG cấu trúc sau:
+
+{
+  "exams": [
+    {
+      "id": "ma_mon_viet_lien_khong_dau",
+      "code": "Mã môn (VD: DTE CS 231)",
+      "name": "Tên môn học đầy đủ",
+      "time": "HH:MM • DD/MM/YYYY",
+      "room": "Phòng thi hoặc địa điểm (nếu không có ghi 'Tự cập nhật')",
+      "iso": "YYYY-MM-DDTHH:MM:00+07:00",
+      "tab": "trùng với id ở trên"
+    }
+  ],
+  "subjects": {
+    "ma_mon_viet_lien_khong_dau": {
+      "id": "ma_mon_viet_lien_khong_dau",
+      "code": "Mã môn",
+      "name": "Tên môn học",
+      "meta": "Tóm tắt thông tin ca thi & số lượng câu hỏi bóc tách được",
+      "mcqs": [
+        {
+          "id": 1,
+          "module": "Tên chương / chuyên đề",
+          "q": "Nội dung câu hỏi đầy đủ (giữ nguyên ngôn ngữ gốc của đề thi)",
+          "opts": [
+            { "key": "A", "text": "Đáp án A" },
+            { "key": "B", "text": "Đáp án B" },
+            { "key": "C", "text": "Đáp án C" },
+            { "key": "D", "text": "Đáp án D" }
+          ],
+          "ans": ["A"],
+          "exp": "Giải thích ngắn gọn, súc tích bằng tiếng Việt tại sao đáp án này đúng và mẹo nhận diện."
+        }
+      ],
+      "short": [
+        {
+          "id": 1,
+          "q": "Câu hỏi trả lời ngắn / định nghĩa / công thức",
+          "ans": "Đáp án chuẩn xác, trình bày gạch đầu dòng rõ ràng"
+        }
+      ],
+      "essay": [
+        {
+          "id": 1,
+          "title": "Tên bài tự luận / bài tập lớn",
+          "body": "Đề bài chi tiết và lời giải từng bước rõ ràng"
+        }
+      ]
+    }
+  },
+  "roadmap": [
+    {
+      "date": "Thứ ..., DD/MM/YYYY",
+      "phase": "Giai đoạn X: Mô tả trọng tâm giai đoạn (nếu là ngày thi ghi rõ 'NGÀY THI: ...')",
+      "focus": "Tóm tắt tỷ trọng các môn trong ngày",
+      "sessions": [
+        {
+          "id": "d1-s1",
+          "time": "08:30 – 11:00",
+          "subject": "Mã môn (khớp với code trong exams)",
+          "title": "Nội dung ôn tập chi tiết cho khung giờ này",
+          "targetTab": "id của môn học trong subjects (hoặc 'vocab' nếu ôn từ vựng, 'roadmap' nếu ngày thi)",
+          "targetFilter": "Tên module cụ thể, hoặc 'ALL', 'quiz', 'short', 'essay', hoặc tên mã môn nếu targetTab là 'vocab'"
+        }
+      ]
+    }
+  ],
+  "vocab": [
+    {
+      "subject": "Mã môn",
+      "group": "Nhóm chủ đề",
+      "term": "Thuật ngữ chuyên ngành / Từ khóa cốt lõi",
+      "meaning": "Nghĩa tiếng Việt ngắn gọn",
+      "clue": "Từ khóa nhận diện nhanh trong đề thi & bẫy cần tránh"
+    }
+  ]
+}
+
+QUY TẮC BẮT BUỘC:
+1. Bóc tách TỐI ĐA và CHÍNH XÁC toàn bộ câu hỏi trắc nghiệm (mcqs), câu hỏi ngắn (short), bài tự luận/tính toán (essay) có trong tài liệu PDF. Nếu tài liệu chỉ là slide lý thuyết chưa có sẵn câu hỏi, hãy tự biên soạn bộ câu hỏi trắc nghiệm, câu hỏi ngắn và tự luận bám sát 100% nội dung slide đó để sinh viên luyện tập.
+2. Lộ trình (roadmap) phải chia theo từng ngày từ ngày bắt đầu (${startDate}) cho đến ngày thi cuối cùng, ưu tiên dồn lực cho môn thi trước, xen kẽ nhắc nhớ môn thi sau, và tôn trọng các khung giờ bận nếu người dùng có ghi chú.
+3. Mỗi phiên học trong roadmap bắt buộc gắn đúng \`targetTab\` và \`targetFilter\` để khi bấm nút "Ôn ngay" trên web sẽ mở thẳng đúng chuyên đề hoặc chế độ luyện tập đó.
+4. Trả về JSON hợp lệ 100%, không bọc markdown \`\`\`json hay thêm lời dẫn bên ngoài.
+
+NỘI DUNG TÀI LIỆU PDF:
+${docsText}`;
+}
+
+async function callGeminiJsonApi(apiKey, promptText) {
+  const models = ["gemini-2.5-flash", "gemini-2.0-flash"];
+  let lastError = null;
+
+  for (const model of models) {
+    try {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const response = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: promptText }] }],
+          generationConfig: {
+            temperature: 0.2,
+            responseMimeType: "application/json"
+          }
+        })
+      });
+
+      if (!response.ok) {
+        const errData = await response.json().catch(() => ({}));
+        throw new Error(errData.error?.message || `HTTP ${response.status}`);
+      }
+
+      const data = await response.json();
+      const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (!rawText) throw new Error("API không trả về nội dung.");
+
+      // Clean potential markdown fences if any
+      const cleaned = rawText.replace(/^```json\s*/i, "").replace(/```\s*$/i, "").trim();
+      return JSON.parse(cleaned);
+    } catch (err) {
+      lastError = err;
+      console.warn(`Model ${model} failed:`, err);
+    }
+  }
+  throw lastError;
+}
+
+function applyAiResultToWorkspace(aiResult, mode) {
+  if (mode === "replace") {
+    workspace = getDefaultWorkspace();
   }
 
-  initTheme();
-  populateChapterFilter();
-  rebuildQuizPool(false);
-  renderAll();
-  setInterval(renderCountdowns, 1000);
-})();
+  if (Array.isArray(aiResult.exams)) {
+    aiResult.exams.forEach(ex => {
+      const idx = workspace.exams.findIndex(e => e.id === ex.id);
+      if (idx >= 0) workspace.exams[idx] = ex;
+      else workspace.exams.push(ex);
+    });
+  }
+
+  if (aiResult.subjects && typeof aiResult.subjects === "object") {
+    Object.entries(aiResult.subjects).forEach(([key, subjObj]) => {
+      workspace.subjects[key] = {
+        id: subjObj.id || key,
+        code: subjObj.code || key.toUpperCase(),
+        name: subjObj.name || key,
+        meta: subjObj.meta || "",
+        mcqs: Array.isArray(subjObj.mcqs) ? subjObj.mcqs : [],
+        short: Array.isArray(subjObj.short) ? subjObj.short : [],
+        essay: Array.isArray(subjObj.essay) ? subjObj.essay : []
+      };
+      ensureSubjectState(key);
+    });
+  }
+
+  if (Array.isArray(aiResult.roadmap)) {
+    if (mode === "replace") {
+      workspace.roadmap = aiResult.roadmap;
+    } else {
+      workspace.roadmap = [...workspace.roadmap, ...aiResult.roadmap];
+    }
+  }
+
+  if (Array.isArray(aiResult.vocab)) {
+    if (mode === "replace") {
+      workspace.vocab = aiResult.vocab;
+    } else {
+      workspace.vocab = [...workspace.vocab, ...aiResult.vocab];
+    }
+  }
+}
+
+// ==========================================
+// 3. EXPORT / IMPORT JSON (SYNC PC <-> PHONE)
+// ==========================================
+window.exportWorkspaceJSON = function() {
+  const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(workspace, null, 2));
+  const dlAnchor = document.createElement("a");
+  dlAnchor.setAttribute("href", dataStr);
+  dlAnchor.setAttribute("download", `OnHK1Y2_LoTrinh_${new Date().toISOString().slice(0, 10)}.json`);
+  document.body.appendChild(dlAnchor);
+  dlAnchor.click();
+  dlAnchor.remove();
+};
+
+window.importWorkspaceJSON = function(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    try {
+      const imported = JSON.parse(e.target.result);
+      if (!imported.subjects || !imported.roadmap) {
+        throw new Error("File JSON không đúng định dạng OnHK1Y2.");
+      }
+      workspace = { ...getDefaultWorkspace(), ...imported };
+      saveWorkspace();
+      renderAll();
+      switchTab("roadmap");
+      alert("Đã nhập lộ trình & ngân hàng đề thành công!");
+    } catch (err) {
+      alert("Lỗi đọc file JSON: " + err.message);
+    }
+  };
+  reader.readAsText(file);
+  event.target.value = "";
+};
+
+window.clearAllWorkspaceData = function() {
+  if (confirm("Xóa toàn bộ lộ trình và ngân hàng câu hỏi hiện tại để bắt đầu mới?")) {
+    workspace = getDefaultWorkspace();
+    saveWorkspace();
+    renderAll();
+    switchTab("upload");
+  }
+};
+
+// ==========================================
+// 4. DYNAMIC NAVIGATION & EXAM COUNTDOWN
+// ==========================================
+function renderDynamicNavAndPanels() {
+  const tabsContainer = document.getElementById("dynamicSubjectTabs");
+  const panelsContainer = document.getElementById("dynamicSubjectPanels");
+  const subjKeys = Object.keys(workspace.subjects);
+
+  tabsContainer.innerHTML = subjKeys.map(key => {
+    const s = workspace.subjects[key];
+    ensureSubjectState(key);
+    const totalCount = (s.mcqs?.length || 0) + (s.short?.length || 0) + (s.essay?.length || 0);
+    return `
+      <button class="nav-btn ${uiState.activeTab === key ? 'active' : ''}" data-tab="${key}">
+        <i class="fa-solid fa-book-open"></i> ${escapeHtml(s.code)} <span class="pill">${totalCount}</span>
+      </button>
+    `;
+  }).join("");
+
+  panelsContainer.innerHTML = subjKeys.map(key => {
+    const s = workspace.subjects[key];
+    return `
+      <section class="tab-panel ${uiState.activeTab === key ? 'active' : ''}" id="tab-${key}">
+        <div class="panel-header">
+          <div>
+            <h2><i class="fa-solid fa-book-open"></i> ${escapeHtml(s.code)} — ${escapeHtml(s.name)}</h2>
+            <p class="muted">${escapeHtml(s.meta)}</p>
+          </div>
+          <div class="sub-tabs" id="subtabs-${key}">
+            <button class="sub-btn active" data-sub="mcq">Trắc nghiệm (${s.mcqs.length})</button>
+            <button class="sub-btn" data-sub="short">Câu hỏi ngắn (${s.short.length})</button>
+            <button class="sub-btn" data-sub="essay">Tự luận (${s.essay.length})</button>
+          </div>
+        </div>
+        <div id="content-${key}"></div>
+      </section>
+    `;
+  }).join("");
+
+  subjKeys.forEach(key => {
+    const subContainer = document.getElementById(`subtabs-${key}`);
+    if (subContainer) {
+      subContainer.addEventListener("click", e => {
+        const btn = e.target.closest(".sub-btn");
+        if (!btn) return;
+        uiState.subTabs[key] = btn.dataset.sub;
+        renderSubject(key);
+      });
+    }
+  });
+}
+
+function renderExamStrip() {
+  const strip = document.getElementById("examStrip");
+  if (!workspace.exams || workspace.exams.length === 0) {
+    strip.innerHTML = "";
+    return;
+  }
+  const now = new Date();
+  strip.innerHTML = workspace.exams.map(ex => {
+    const target = new Date(ex.iso);
+    const diff = target - now;
+    let cdText = "";
+    if (isNaN(diff)) {
+      cdText = `📅 ${escapeHtml(ex.time || "Chưa có giờ thi")}`;
+    } else if (diff <= 0) {
+      cdText = "✅ Đã hoàn thành ca thi";
+    } else {
+      const d = Math.floor(diff / 86400000);
+      const h = Math.floor((diff % 86400000) / 3600000);
+      const m = Math.floor((diff % 3600000) / 60000);
+      cdText = `⏳ Còn ${d} ngày ${h} giờ ${m} phút`;
+    }
+    const targetTab = ex.tab && workspace.subjects[ex.tab] ? ex.tab : "roadmap";
+    return `
+      <div class="exam-card" onclick="switchTab('${targetTab}')" style="cursor:pointer">
+        <div class="exam-card-top">
+          <span class="exam-code">${escapeHtml(ex.code)}</span>
+          <span class="exam-room"><i class="fa-solid fa-location-dot"></i> ${escapeHtml(ex.room || "Phòng thi")}</span>
+        </div>
+        <div class="exam-name">${escapeHtml(ex.name)}</div>
+        <div class="exam-time"><i class="fa-regular fa-clock"></i> ${escapeHtml(ex.time)}</div>
+        <div class="countdown-badge">${cdText}</div>
+      </div>
+    `;
+  }).join("");
+}
+
+window.switchTab = function(tabId) {
+  uiState.activeTab = tabId;
+  document.querySelectorAll(".nav-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === tabId));
+  document.querySelectorAll(".tab-panel").forEach(p => p.classList.toggle("active", p.id === `tab-${tabId}`));
+
+  if (tabId === "roadmap") renderRoadmap();
+  else if (tabId === "vocab") renderVocab();
+  else if (workspace.subjects[tabId]) renderSubject(tabId);
+};
+
+document.getElementById("mainNav").addEventListener("click", e => {
+  const btn = e.target.closest(".nav-btn");
+  if (btn) switchTab(btn.dataset.tab);
+});
+
+// ==========================================
+// 5. ROADMAP RENDERER (VERSION 1 LOGIC)
+// ==========================================
+function renderRoadmap() {
+  const grid = document.getElementById("roadmapGrid");
+  const stats = document.getElementById("roadmapStats");
+  const filterBar = document.getElementById("roadmapFilterBar");
+
+  if (!workspace.roadmap || workspace.roadmap.length === 0) {
+    stats.innerHTML = "";
+    filterBar.innerHTML = "";
+    grid.innerHTML = `
+      <div class="empty-state" style="grid-column: 1 / -1;">
+        <i class="fa-solid fa-file-arrow-up"></i>
+        <h3>Chưa có lộ trình ôn tập nào</h3>
+        <p class="muted" style="margin-bottom:1rem;">Hãy qua tab <strong>Tải PDF &amp; Tạo Lộ Trình</strong> để tải file đề cương/tài liệu lên cho Agent phân tích nhé!</p>
+        <button class="chip active" onclick="switchTab('upload')"><i class="fa-solid fa-plus"></i> Tải PDF ngay</button>
+      </div>
+    `;
+    return;
+  }
+
+  let total = 0, done = 0;
+  const subjSet = new Set();
+  workspace.roadmap.forEach(day => (day.sessions || []).forEach(s => {
+    total++;
+    if (workspace.completedSessions[s.id]) done++;
+    if (s.subject) subjSet.add(s.subject);
+  }));
+
+  const totalWrong = Object.values(workspace.wrongIds).reduce((acc, arr) => acc + (arr?.length || 0), 0);
+  const pct = total ? Math.round((done / total) * 100) : 0;
+
+  stats.innerHTML = `
+    <div class="stat-box">Hoàn thành: <strong>${done}/${total}</strong> phiên (${pct}%)</div>
+    <div class="stat-box">Câu sai cần ôn: <strong>${totalWrong}</strong></div>
+  `;
+
+  filterBar.innerHTML = `
+    <button class="chip ${uiState.roadmapFilter === 'ALL' ? 'active' : ''}" onclick="setRoadmapFilter('ALL')">Tất cả ${workspace.roadmap.length} ngày</button>
+    ${Array.from(subjSet).map(sub => `
+      <button class="chip ${uiState.roadmapFilter === sub ? 'active' : ''}" onclick="setRoadmapFilter('${escapeAttr(sub)}')">Lọc ${escapeHtml(sub)}</button>
+    `).join("")}
+    <button class="chip danger-chip" onclick="resetRoadmapProgress()"><i class="fa-solid fa-rotate-left"></i> Đặt lại tiến độ</button>
+  `;
+
+  grid.innerHTML = workspace.roadmap.map(day => {
+    const filteredSessions = (day.sessions || []).filter(s =>
+      uiState.roadmapFilter === "ALL" || (s.subject && s.subject.includes(uiState.roadmapFilter))
+    );
+    if (!filteredSessions.length) return "";
+    const isExamDay = (day.phase || "").toUpperCase().includes("NGÀY THI");
+    return `
+      <div class="day-card ${isExamDay ? 'exam-day' : ''}">
+        <div class="day-header">
+          <span class="day-title"><i class="fa-regular fa-calendar"></i> ${escapeHtml(day.date)}</span>
+          <span class="day-phase">${escapeHtml(day.phase)}</span>
+        </div>
+        <div class="session-list">
+          ${filteredSessions.map(s => {
+            const isChecked = !!workspace.completedSessions[s.id];
+            const canJump = s.targetTab && s.targetTab !== "roadmap" && (s.targetTab === "vocab" || workspace.subjects[s.targetTab]);
+            return `
+              <div class="session-item ${isChecked ? 'checked' : ''}">
+                <div class="session-left">
+                  <input type="checkbox" ${isChecked ? 'checked' : ''} onchange="toggleSession('${escapeAttr(s.id)}')" />
+                  <div>
+                    <div>
+                      <span class="session-time">${escapeHtml(s.time)}</span>
+                      <span class="subj-tag">${escapeHtml(s.subject)}</span>
+                    </div>
+                    <div class="session-desc">${escapeHtml(s.title)}</div>
+                  </div>
+                </div>
+                ${canJump ? `<button class="jump-btn" onclick="jumpToStudy('${escapeAttr(s.targetTab)}', '${escapeAttr(s.targetFilter || 'ALL')}')">Ôn ngay <i class="fa-solid fa-arrow-right"></i></button>` : ''}
+              </div>
+            `;
+          }).join("")}
+        </div>
+      </div>
+    `;
+  }).join("");
+}
+
+window.setRoadmapFilter = function(f) {
+  uiState.roadmapFilter = f;
+  renderRoadmap();
+};
+
+window.toggleSession = function(id) {
+  workspace.completedSessions[id] = !workspace.completedSessions[id];
+  saveWorkspace();
+  renderRoadmap();
+};
+
+window.resetRoadmapProgress = function() {
+  if (confirm("Đặt lại toàn bộ dấu tick tiến độ lộ trình?")) {
+    workspace.completedSessions = {};
+    saveWorkspace();
+    renderRoadmap();
+  }
+};
+
+window.jumpToStudy = function(tab, filter) {
+  if (tab === "vocab") {
+    uiState.vocabFilter.subject = filter || "ALL";
+    switchTab("vocab");
+    return;
+  }
+  if (!workspace.subjects[tab]) {
+    switchTab("roadmap");
+    return;
+  }
+  ensureSubjectState(tab);
+  if (filter === "essay" || filter === "short") {
+    uiState.subTabs[tab] = filter;
+  } else if (filter === "quiz") {
+    uiState.subTabs[tab] = "mcq";
+    uiState.quizState[tab].mode = "exam";
+  } else {
+    uiState.subTabs[tab] = "mcq";
+    uiState.quizState[tab].module = filter || "ALL";
+  }
+  switchTab(tab);
+};
+
+// ==========================================
+// 6. SUBJECT STUDY ENGINE (MCQ + SHORT + ESSAY)
+// ==========================================
+function renderSubject(subj) {
+  ensureSubjectState(subj);
+  const activeSub = uiState.subTabs[subj];
+  document.querySelectorAll(`#subtabs-${subj} .sub-btn`).forEach(b => b.classList.toggle("active", b.dataset.sub === activeSub));
+  const target = document.getElementById(`content-${subj}`);
+
+  if (activeSub === "mcq") renderMcqSection(subj, target);
+  else if (activeSub === "short") renderShortSection(subj, target);
+  else if (activeSub === "essay") renderEssaySection(subj, target);
+}
+
+function renderMcqSection(subj, container) {
+  const qs = uiState.quizState[subj];
+  const allMcqs = workspace.subjects[subj].mcqs || [];
+  const modules = ["ALL", ...new Set(allMcqs.map(q => q.module).filter(Boolean))];
+
+  let list = allMcqs;
+  if (qs.subset) {
+    list = allMcqs.filter(q => qs.subset.includes(q.id));
+  } else {
+    if (qs.module !== "ALL") list = list.filter(q => q.module && q.module.includes(qs.module));
+    if (qs.mode === "wrong") list = list.filter(q => (workspace.wrongIds[subj] || []).includes(q.id));
+    if (qs.search.trim()) {
+      const kw = qs.search.toLowerCase();
+      list = list.filter(q => q.q.toLowerCase().includes(kw) || (q.opts || []).some(o => o.text.toLowerCase().includes(kw)));
+    }
+  }
+
+  let scoreHtml = "";
+  if (qs.submitted) {
+    let correctCount = 0;
+    list.forEach(q => {
+      const picked = (qs.userAns[q.id] || []).slice().sort().join(",");
+      const truth = (q.ans || []).slice().sort().join(",");
+      if (picked === truth) correctCount++;
+    });
+    scoreHtml = `
+      <div class="score-banner">
+        <div><strong><i class="fa-solid fa-award"></i> Kết quả bài làm: ${correctCount}/${list.length} câu đúng (${Math.round((correctCount / (list.length || 1)) * 100)}%)</strong></div>
+        <button class="sub-btn active" onclick="resetQuiz('${subj}')"><i class="fa-solid fa-rotate"></i> Làm lại</button>
+      </div>
+    `;
+  }
+
+  const mockCount = Math.min(40, allMcqs.length);
+
+  container.innerHTML = `
+    <div class="quiz-toolbar">
+      <button class="chip ${qs.mode === 'study' && !qs.subset ? 'active' : ''}" onclick="setQuizMode('${subj}', 'study')">Chế độ Học (Hiện đáp án)</button>
+      <button class="chip ${qs.mode === 'exam' && !qs.subset ? 'active' : ''}" onclick="setQuizMode('${subj}', 'exam')">Chế độ Tự luyện</button>
+      ${mockCount > 0 ? `<button class="chip" onclick="startRandomMock('${subj}', ${mockCount})"><i class="fa-solid fa-shuffle"></i> Thi thử ${mockCount} câu ngẫu nhiên</button>` : ''}
+      <button class="chip ${qs.mode === 'wrong' ? 'active' : ''}" onclick="setQuizMode('${subj}', 'wrong')">Ôn câu sai (${(workspace.wrongIds[subj] || []).length})</button>
+      <select onchange="setQuizModule('${subj}', this.value)">
+        ${modules.map(m => `<option value="${escapeAttr(m)}" ${qs.module === m ? 'selected' : ''}>${m === 'ALL' ? 'Tất cả chuyên đề' : escapeHtml(m)}</option>`).join("")}
+      </select>
+      <input type="text" placeholder="Tìm từ khóa câu hỏi..." value="${escapeAttr(qs.search)}" oninput="setQuizSearch('${subj}', this.value)" />
+    </div>
+    ${scoreHtml}
+    ${qs.mode !== 'study' && !qs.submitted && list.length > 0 ? `
+      <div style="margin-bottom:1rem;">
+        <button class="sub-btn active" onclick="submitQuiz('${subj}')"><i class="fa-solid fa-check-double"></i> Nộp bài &amp; Chấm điểm (${list.length} câu)</button>
+      </div>
+    ` : ''}
+    <div class="q-list">
+      ${list.length === 0 ? `<div class="q-card">Không có câu hỏi nào phù hợp bộ lọc hiện tại.</div>` : list.map(q => {
+        const isMulti = (q.ans || []).length > 1;
+        const picked = qs.userAns[q.id] || [];
+        const showTruth = qs.mode === "study" || qs.submitted;
+        return `
+          <div class="q-card">
+            <div class="q-meta">
+              <span class="q-num">Câu ${q.id}</span>
+              <span>${escapeHtml(q.module || "")}</span>
+              ${isMulti ? `<span class="multi-badge">Chọn ${q.ans.length} đáp án</span>` : ''}
+            </div>
+            <div class="q-text">${escapeHtml(q.q)}</div>
+            <div class="opts-grid">
+              ${(q.opts || []).map(o => {
+                let cls = "opt-btn";
+                if (showTruth) {
+                  if ((q.ans || []).includes(o.key)) cls += " correct";
+                  else if (picked.includes(o.key)) cls += " wrong";
+                } else if (picked.includes(o.key)) {
+                  cls += " selected";
+                }
+                return `
+                  <button class="${cls}" onclick="pickOption('${subj}', ${q.id}, '${escapeAttr(o.key)}', ${isMulti})">
+                    <span class="opt-key">${escapeHtml(o.key)}.</span>
+                    <span>${escapeHtml(o.text)}</span>
+                  </button>
+                `;
+              }).join("")}
+            </div>
+            ${showTruth && q.exp ? `<div class="q-exp"><strong>Giải thích:</strong> ${escapeHtml(q.exp)}</div>` : ''}
+          </div>
+        `;
+      }).join("")}
+    </div>
+  `;
+}
+
+window.setQuizMode = function(subj, mode) {
+  uiState.quizState[subj].mode = mode;
+  uiState.quizState[subj].subset = null;
+  uiState.quizState[subj].submitted = false;
+  renderSubject(subj);
+};
+window.setQuizModule = function(subj, mod) {
+  uiState.quizState[subj].module = mod;
+  uiState.quizState[subj].subset = null;
+  renderSubject(subj);
+};
+window.setQuizSearch = function(subj, val) {
+  uiState.quizState[subj].search = val;
+  renderSubject(subj);
+};
+window.startRandomMock = function(subj, count) {
+  const pool = [...(workspace.subjects[subj].mcqs || [])].sort(() => Math.random() - 0.5).slice(0, count).map(q => q.id);
+  uiState.quizState[subj].mode = "exam";
+  uiState.quizState[subj].subset = pool;
+  uiState.quizState[subj].userAns = {};
+  uiState.quizState[subj].submitted = false;
+  renderSubject(subj);
+};
+window.resetQuiz = function(subj) {
+  uiState.quizState[subj].userAns = {};
+  uiState.quizState[subj].submitted = false;
+  renderSubject(subj);
+};
+window.pickOption = function(subj, qid, key, isMulti) {
+  const qs = uiState.quizState[subj];
+  if (qs.mode === "study" || qs.submitted) return;
+  const cur = qs.userAns[qid] || [];
+  if (isMulti) {
+    qs.userAns[qid] = cur.includes(key) ? cur.filter(k => k !== key) : [...cur, key];
+  } else {
+    qs.userAns[qid] = [key];
+  }
+  renderSubject(subj);
+};
+window.submitQuiz = function(subj) {
+  const qs = uiState.quizState[subj];
+  const allMcqs = workspace.subjects[subj].mcqs || [];
+  allMcqs.forEach(q => {
+    if (qs.userAns[q.id]) {
+      const picked = qs.userAns[q.id].slice().sort().join(",");
+      const truth = (q.ans || []).slice().sort().join(",");
+      if (picked !== truth) {
+        if (!workspace.wrongIds[subj].includes(q.id)) workspace.wrongIds[subj].push(q.id);
+      } else {
+        workspace.wrongIds[subj] = workspace.wrongIds[subj].filter(id => id !== q.id);
+      }
+    }
+  });
+  saveWorkspace();
+  qs.submitted = true;
+  renderSubject(subj);
+};
+
+function renderShortSection(subj, container) {
+  const list = workspace.subjects[subj].short || [];
+  if (list.length === 0) {
+    container.innerHTML = `<div class="empty-state"><p class="muted">Môn này chưa có câu hỏi trả lời ngắn.</p></div>`;
+    return;
+  }
+  container.innerHTML = `
+    <p class="muted" style="margin-bottom:0.9rem;">Chạm vào từng thẻ để lật xem đáp án chuẩn.</p>
+    <div class="flash-grid">
+      ${list.map(item => `
+        <div class="flash-card" onclick="this.querySelector('.flash-back').hidden = !this.querySelector('.flash-back').hidden">
+          <div class="q-num">Câu ngắn #${item.id}</div>
+          <div class="flash-front">${escapeHtml(item.q)}</div>
+          <div class="flash-hint"><i class="fa-solid fa-hand-pointer"></i> Chạm để hiện/ẩn đáp án</div>
+          <div class="flash-back" hidden>${escapeHtml(item.ans)}</div>
+        </div>
+      `).join("")}
+    </div>
+  `;
+}
+
+function renderEssaySection(subj, container) {
+  const list = workspace.subjects[subj].essay || [];
+  if (list.length === 0) {
+    container.innerHTML = `<div class="empty-state"><p class="muted">Môn này chưa có bài tập tự luận.</p></div>`;
+    return;
+  }
+  container.innerHTML = list.map(item => `
+    <div class="essay-card">
+      <div class="essay-title"><i class="fa-solid fa-pen-nib"></i> ${escapeHtml(item.title)}</div>
+      <pre class="essay-body">${escapeHtml(item.body)}</pre>
+    </div>
+  `).join("");
+}
+
+// ==========================================
+// 7. VOCABULARY SECTION
+// ==========================================
+document.getElementById("subtabs-vocab").addEventListener("click", e => {
+  const btn = e.target.closest(".sub-btn");
+  if (!btn) return;
+  uiState.subTabs.vocab = btn.dataset.sub;
+  renderVocab();
+});
+
+function renderVocab() {
+  const mode = uiState.subTabs.vocab || "table";
+  document.querySelectorAll("#subtabs-vocab .sub-btn").forEach(b => b.classList.toggle("active", b.dataset.sub === mode));
+  const container = document.getElementById("content-vocab");
+
+  if (!workspace.vocab || workspace.vocab.length === 0) {
+    container.innerHTML = `
+      <div class="empty-state">
+        <i class="fa-solid fa-language"></i>
+        <h3>Chưa có danh sách từ vựng</h3>
+        <p class="muted">Tải file PDF tài liệu lên để AI Agent tự động trích xuất từ khóa và thuật ngữ chuyên ngành.</p>
+      </div>
+    `;
+    return;
+  }
+
+  const subjects = ["ALL", ...new Set(workspace.vocab.map(v => v.subject).filter(Boolean))];
+  const { subject, search } = uiState.vocabFilter;
+  const filtered = workspace.vocab.filter(v => {
+    if (subject !== "ALL" && v.subject !== subject) return false;
+    if (search.trim()) {
+      const kw = search.toLowerCase();
+      return (v.term || "").toLowerCase().includes(kw) || (v.meaning || "").toLowerCase().includes(kw) || (v.clue || "").toLowerCase().includes(kw);
+    }
+    return true;
+  });
+
+  const toolbar = `
+    <div class="filter-bar">
+      ${subjects.map(s => `
+        <button class="chip ${subject === s ? 'active' : ''}" onclick="setVocabSubj('${escapeAttr(s)}')">
+          ${s === 'ALL' ? `Tất cả (${workspace.vocab.length})` : escapeHtml(s)}
+        </button>
+      `).join("")}
+      <input type="text" placeholder="Tra thuật ngữ / nghĩa..." value="${escapeAttr(search)}" oninput="setVocabSearch(this.value)" />
+    </div>
+  `;
+
+  if (mode === "table") {
+    container.innerHTML = toolbar + `
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Môn &amp; Nhóm chủ đề</th>
+              <th>Thuật ngữ / Khái niệm</th>
+              <th>Nghĩa Tiếng Việt</th>
+              <th>Từ khóa nhận diện &amp; Mẹo thi</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${filtered.map(v => `
+              <tr>
+                <td><span class="subj-tag">${escapeHtml(v.subject || "")}</span><div class="muted" style="font-size:0.75rem;margin-top:0.25rem;">${escapeHtml(v.group || "")}</div></td>
+                <td><strong>${escapeHtml(v.term || "")}</strong></td>
+                <td>${escapeHtml(v.meaning || "")}</td>
+                <td style="text-align:justify;">${escapeHtml(v.clue || "")}</td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      </div>
+    `;
+  } else {
+    container.innerHTML = toolbar + `
+      <div class="flash-grid">
+        ${filtered.map(v => `
+          <div class="flash-card" onclick="this.querySelector('.flash-back').hidden = !this.querySelector('.flash-back').hidden">
+            <span class="subj-tag">${escapeHtml(v.subject || "")}</span>
+            <div class="flash-front" style="margin-top:0.45rem;">${escapeHtml(v.term || "")}</div>
+            <div class="flash-hint"><i class="fa-solid fa-rotate"></i> Chạm để xem nghĩa &amp; mẹo thi</div>
+            <div class="flash-back" hidden><strong>${escapeHtml(v.meaning || "")}</strong>
+${escapeHtml(v.clue || "")}</div>
+          </div>
+        `).join("")}
+      </div>
+    `;
+  }
+}
+
+window.setVocabSubj = function(s) { uiState.vocabFilter.subject = s; renderVocab(); };
+window.setVocabSearch = function(val) { uiState.vocabFilter.search = val; renderVocab(); };
+
+// ==========================================
+// 8. UTILITIES & INIT
+// ==========================================
+function escapeHtml(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+function escapeAttr(str) {
+  return String(str ?? "").replace(/'/g, "\'").replace(/"/g, "&quot;");
+}
+
+function renderAll() {
+  renderDynamicNavAndPanels();
+  renderExamStrip();
+  renderRoadmap();
+  renderVocab();
+  if (workspace.subjects[uiState.activeTab]) {
+    renderSubject(uiState.activeTab);
+  }
+}
+
+initUploadUI();
+renderAll();
+switchTab(uiState.activeTab);
+setInterval(renderExamStrip, 30000);

@@ -1,297 +1,175 @@
 <!DOCTYPE html>
-<html lang="vi" data-theme="light">
+<html lang="vi">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>OnHK1Y2 · Cổng Ôn Tập 4 Học Phần (Editorial Edition)</title>
-
-  <!-- Google Fonts: Editorial Serif + Vietnamese Sans -->
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link
-    href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Cormorant+Garamond:ital,wght@0,600;0,700;1,600&family=Playfair+Display:ital,wght@0,600;0,700;0,800;1,600&display=swap"
-    rel="stylesheet"
-  />
-
-  <!-- FontAwesome 6 -->
-  <link
-    rel="stylesheet"
-    href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css"
-  />
-
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0" />
+  <title>OnHK1Y2 AI — Cổng Lập Lộ Trình & Ôn Thi Thông Minh Từ PDF</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
   <link rel="stylesheet" href="styles.css" />
+  <!-- PDF.js for client-side PDF parsing -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 </head>
 <body>
-  <!-- Floating Liquid Glass Taskbar -->
-  <header class="glass-navbar">
-    <div class="nav-inner">
-      <a href="#top" class="brand-mark">
-        <span class="brand-badge">HK1 · Y3</span>
-        <span class="brand-title">OnHK1Y2 <em>Editorial</em></span>
-      </a>
+  <div class="bg-orb orb-1"></div>
+  <div class="bg-orb orb-2"></div>
 
-      <nav class="nav-tabs" aria-label="Điều hướng chức năng">
-        <button class="nav-tab active" data-tab="quiz">
-          <i class="fas fa-list-check"></i>
-          <span>Trắc nghiệm</span>
-        </button>
-        <button class="nav-tab" data-tab="short">
-          <i class="fas fa-bolt"></i>
-          <span>Barem ngắn</span>
-        </button>
-        <button class="nav-tab" data-tab="essay">
-          <i class="fas fa-feather-pointed"></i>
-          <span>Tự luận</span>
-        </button>
-        <button class="nav-tab" data-tab="glossary">
-          <i class="fas fa-book-atlas"></i>
-          <span>Từ điển Anh–Việt</span>
-        </button>
-        <button class="nav-tab" data-tab="roadmap">
-          <i class="fas fa-calendar-check"></i>
-          <span>Checklist 15 ngày</span>
-        </button>
-        <button class="nav-tab" data-tab="tools">
-          <i class="fas fa-calculator"></i>
-          <span>Ma trận & Thống kê</span>
-        </button>
-      </nav>
+  <!-- STICKY LIQUID GLASS NAVBAR -->
+  <header class="glass-nav">
+    <div class="nav-inner">
+      <div class="brand" onclick="switchTab('upload')" style="cursor:pointer;">
+        <div class="brand-icon"><i class="fa-solid fa-wand-magic-sparkles"></i></div>
+        <div>
+          <h1>OnHK1Y2 <span class="badge-vercel">AI PDF Agent</span></h1>
+          <p class="subtitle">Tải PDF tài liệu • Tự động vạch lộ trình &amp; Ngân hàng đề</p>
+        </div>
+      </div>
 
       <div class="nav-actions">
-        <button id="themeToggle" class="icon-btn" title="Chuyển giao diện Sáng / Tối" aria-label="Đổi giao diện">
-          <i class="fas fa-moon"></i>
+        <button class="icon-action-btn" onclick="exportWorkspaceJSON()" title="Xuất dữ liệu ra file JSON để chuyển sang điện thoại">
+          <i class="fa-solid fa-download"></i> <span>Xuất JSON</span>
         </button>
+        <label class="icon-action-btn" title="Nhập file JSON đã xuất từ máy khác">
+          <i class="fa-solid fa-upload"></i> <span>Nhập JSON</span>
+          <input type="file" id="importJsonInput" accept=".json" hidden onchange="importWorkspaceJSON(event)" />
+        </label>
       </div>
+    </div>
+
+    <!-- DYNAMIC NAVIGATION BAR -->
+    <div class="nav-tabs-wrap">
+      <nav class="nav-tabs" id="mainNav">
+        <button class="nav-btn active" data-tab="upload"><i class="fa-solid fa-file-pdf"></i> Tải PDF &amp; Tạo Lộ Trình</button>
+        <button class="nav-btn" data-tab="roadmap"><i class="fa-solid fa-calendar-check"></i> Lộ Trình &amp; Lịch Thi</button>
+        <span id="dynamicSubjectTabs" class="dynamic-tabs-group"></span>
+        <button class="nav-btn" data-tab="vocab"><i class="fa-solid fa-language"></i> Từ Vựng Chuyên Ngành</button>
+      </nav>
     </div>
   </header>
 
-  <div id="top" class="page-shell">
-    <!-- Editorial Masthead & Live Exam Countdown -->
-    <section class="editorial-hero">
-      <div class="masthead-top">
-        <span class="masthead-kicker">CHIẾN DỊCH ÔN THI CUỐI KỲ · 13/12 – 27/12/2026</span>
-        <span class="masthead-date" id="semesterProgressSummary">Tiến độ tổng: 0%</span>
+  <main class="container">
+    <!-- EXAM COUNTDOWN STRIP -->
+    <section class="exam-strip" id="examStrip"></section>
+
+    <!-- TAB 0: UPLOAD PDF & AI AGENT ANALYZER -->
+    <section class="tab-panel active" id="tab-upload">
+      <div class="panel-header">
+        <div>
+          <h2><i class="fa-solid fa-robot"></i> Trợ Lý AI Phân Tích Tài Liệu PDF &amp; Lập Lộ Trình Ôn Thi</h2>
+          <p class="muted">Tải lên đề cương, slide bài giảng hoặc ngân hàng câu hỏi PDF. Agent sẽ bóc tách trắc nghiệm, câu hỏi ngắn, tự luận, từ vựng và chia lịch ôn từng ngày theo đúng logic bản 1.</p>
+        </div>
+        <div class="header-tools">
+          <button class="chip danger-chip" onclick="clearAllWorkspaceData()"><i class="fa-solid fa-trash-can"></i> Xóa sạch dữ liệu</button>
+        </div>
       </div>
 
-      <div class="masthead-headline">
-        <h1>Cổng Ôn Tập Tổng Hợp 4 Học Phần</h1>
-        <p class="masthead-sub">
-          Tích hợp ngân hàng câu hỏi song ngữ chuẩn đề thi (POS 351, DTE CS 231, CR 250, CMU-CS 376), từ điển thuật ngữ chuyên ngành Anh – Việt, bộ đếm ngược giờ G, công cụ tính Confusion Matrix và lộ trình chạy nước rút 15 ngày.
-        </p>
-      </div>
+      <div class="upload-layout">
+        <!-- LEFT: PDF DROPZONE & FILE LIST -->
+        <div class="glass-card">
+          <h3 class="card-title"><i class="fa-solid fa-cloud-arrow-up"></i> 1. Chọn tài liệu PDF của các môn thi</h3>
+          <div class="dropzone" id="pdfDropzone" onclick="document.getElementById('pdfFileInput').click()">
+            <input type="file" id="pdfFileInput" accept="application/pdf" multiple hidden />
+            <div class="drop-icon"><i class="fa-solid fa-file-circle-plus"></i></div>
+            <p class="drop-main">Chạm để chọn hoặc kéo thả nhiều file <strong>.PDF</strong> vào đây</p>
+            <p class="drop-sub">Hỗ trợ cùng lúc nhiều môn (Đề cương, Ngân hàng MCQ, Slide, Tự luận...)</p>
+          </div>
 
-      <!-- Live Countdown Strip -->
-      <div class="countdown-strip" id="countdownStrip">
-        <!-- Rendered dynamically every second by app.js -->
-      </div>
+          <div id="uploadedFileList" class="file-list"></div>
+        </div>
 
-      <!-- 4 Subjects Bento Grid -->
-      <div class="subject-bento-grid" id="subjectGrid">
-        <!-- Rendered dynamically by app.js -->
+        <!-- RIGHT: AGENT CONFIGURATION -->
+        <div class="glass-card">
+          <h3 class="card-title"><i class="fa-solid fa-sliders"></i> 2. Cấu hình Lịch thi &amp; Gemini API Key</h3>
+          
+          <div class="form-group">
+            <label for="geminiApiKey">Gemini API Key <span class="req">*</span> (Lưu an toàn trên trình duyệt của bạn)</label>
+            <div class="input-with-btn">
+              <input type="password" id="geminiApiKey" placeholder="AIzaSy..." autocomplete="off" />
+              <button type="button" class="chip" onclick="toggleApiKeyVisibility()" id="toggleKeyBtn"><i class="fa-solid fa-eye"></i></button>
+            </div>
+            <small class="hint">Lấy key miễn phí tại <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>. Dữ liệu chỉ gửi trực tiếp từ máy bạn tới Google Gemini API.</small>
+          </div>
+
+          <div class="form-row">
+            <div class="form-group">
+              <label for="studyStartDate">Ngày bắt đầu ôn tập</label>
+              <input type="date" id="studyStartDate" />
+            </div>
+            <div class="form-group">
+              <label for="studyModeSelect">Chế độ phân tích</label>
+              <select id="studyModeSelect">
+                <option value="replace">Tạo mới toàn bộ lộ trình (Thay thế cũ)</option>
+                <option value="append">Bổ sung thêm môn mới vào lộ trình hiện tại</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="examScheduleNote">Lịch thi chi tiết &amp; Ghi chú khung giờ bận cá nhân (Tùy chọn)</label>
+            <textarea id="examScheduleNote" rows="4" placeholder="Ví dụ:
+- DTE CS 231: Thi 18:00 ngày 22/12/2026 tại 254 NVL
+- CR 250: Thi 15:30 ngày 24/12/2026 tại 254 NVL
+- Ghi chú: Tối Thứ 2, 4, 6 bận đi dạy đến 21:00; hãy dồn lực cho môn thi trước. Nếu để trống, AI sẽ tự tìm ngày thi trong file PDF hoặc tự chia lộ trình 7-14 ngày hợp lý."></textarea>
+          </div>
+
+          <button class="primary-cta-btn" id="analyzeBtn" onclick="runAiPdfPipeline()">
+            <i class="fa-solid fa-sparkles"></i> Phân tích PDF &amp; Vạch Lộ Trình Ngay
+          </button>
+
+          <!-- PROGRESS BAR -->
+          <div id="agentProgressBox" class="progress-box" hidden>
+            <div class="progress-top">
+              <span id="agentStatusText"><i class="fa-solid fa-spinner fa-spin"></i> Đang đọc nội dung PDF...</span>
+              <span id="agentPercentText">0%</span>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill" id="agentProgressFill" style="width: 0%"></div>
+            </div>
+            <p class="progress-detail" id="agentDetailText">Đang trích xuất văn bản từng trang...</p>
+          </div>
+        </div>
       </div>
     </section>
 
-    <!-- Active Course Workspace -->
-    <main class="workspace-container">
-      <!-- Active Subject Banner -->
-      <div class="active-subject-header" id="activeSubjectBanner"></div>
-
-      <!-- TAB 1: TRẮC NGHIỆM (MCQ) -->
-      <section id="view-quiz" class="tab-view active">
-        <div class="toolbar-card">
-          <div class="toolbar-group">
-            <label for="quizChapterFilter" class="toolbar-label">
-              <i class="fas fa-layer-group"></i> Chuyên đề / Module
-            </label>
-            <select id="quizChapterFilter" class="editorial-select">
-              <option value="all">Tất cả chuyên đề</option>
-            </select>
-          </div>
-
-          <div class="toolbar-group">
-            <label for="quizModeSelect" class="toolbar-label">
-              <i class="fas fa-stopwatch"></i> Chế độ làm bài
-            </label>
-            <select id="quizModeSelect" class="editorial-select">
-              <option value="practice">Luyện từng câu (hiện giải thích ngay)</option>
-              <option value="exam">Thi thử tính giờ (20 phút)</option>
-            </select>
-          </div>
-
-          <div class="toolbar-actions">
-            <button id="wrongOnlyBtn" class="btn-outline" title="Lọc các câu đã làm sai">
-              <i class="fas fa-rotate-left"></i> Ôn câu sai (<span id="wrongCountBadge">0</span>)
-            </button>
-            <button id="shuffleQuizBtn" class="btn-primary">
-              <i class="fas fa-shuffle"></i> Trộn đề mới
-            </button>
-          </div>
+    <!-- TAB 1: ROADMAP -->
+    <section class="tab-panel" id="tab-roadmap">
+      <div class="panel-header">
+        <div>
+          <h2><i class="fa-solid fa-route"></i> Lộ Trình Ôn Tập Chi Tiết Từng Ngày &amp; Khung Giờ</h2>
+          <p class="muted" id="roadmapSubtitle">Tự động phân bổ giai đoạn ôn tập theo ngày thi. Tiến độ tự động lưu trên trình duyệt.</p>
         </div>
+        <div class="roadmap-stats" id="roadmapStats"></div>
+      </div>
 
-        <div class="quiz-hud" id="quizHud">
-          <div class="hud-item">
-            <span class="hud-label">Câu hỏi</span>
-            <strong id="hudQuestionIndex">1 / 1</strong>
-          </div>
-          <div class="hud-item">
-            <span class="hud-label">Đúng / Đã làm</span>
-            <strong id="hudScore">0 / 0</strong>
-          </div>
-          <div class="hud-item" id="hudTimerBox" style="display: none;">
-            <span class="hud-label">Thời gian còn lại</span>
-            <strong id="hudTimer" class="timer-text">20:00</strong>
-          </div>
-          <div class="hud-shortcuts">
-            <span>Phím tắt: <kbd>1</kbd>–<kbd>4</kbd> chọn đáp án · <kbd>←</kbd> <kbd>→</kbd> chuyển câu</span>
-          </div>
+      <div class="filter-bar" id="roadmapFilterBar"></div>
+      <div class="roadmap-grid" id="roadmapGrid"></div>
+    </section>
+
+    <!-- DYNAMIC SUBJECT TABS CONTAINER -->
+    <div id="dynamicSubjectPanels"></div>
+
+    <!-- TAB: VOCABULARY -->
+    <section class="tab-panel" id="tab-vocab">
+      <div class="panel-header">
+        <div>
+          <h2><i class="fa-solid fa-language"></i> Bảng Từ Vựng &amp; Từ Khóa Chuyên Ngành</h2>
+          <p class="muted">Tổng hợp thuật ngữ cốt lõi, khái niệm dễ nhầm và mẹo nhận diện nhanh từ tài liệu đã tải lên.</p>
         </div>
-
-        <div id="quizContainer" class="quiz-stage"></div>
-      </section>
-
-      <!-- TAB 2: TRẢ LỜI NGẮN BAREM -->
-      <section id="view-short" class="tab-view">
-        <div class="toolbar-card">
-          <div class="toolbar-group grow">
-            <label for="shortSearchInput" class="toolbar-label">
-              <i class="fas fa-magnifying-glass"></i> Tìm kiếm câu hỏi hoặc từ khóa Barem
-            </label>
-            <input
-              type="text"
-              id="shortSearchInput"
-              class="editorial-input"
-              placeholder="Tìm khái niệm, công thức, giao thức, từ khóa..."
-            />
-          </div>
-
-          <div class="toolbar-group">
-            <label for="shortMasteryFilter" class="toolbar-label">
-              <i class="fas fa-filter"></i> Mức độ ghi nhớ
-            </label>
-            <select id="shortMasteryFilter" class="editorial-select">
-              <option value="all">Tất cả thẻ</option>
-              <option value="unrated">Chưa đánh giá</option>
-              <option value="hard">Chưa nhớ (Cần ôn lại)</option>
-              <option value="medium">Tạm ổn</option>
-              <option value="easy">Đã thuộc lòng</option>
-            </select>
-          </div>
+        <div class="sub-tabs" id="subtabs-vocab">
+          <button class="sub-btn active" data-sub="table">Bảng tra cứu</button>
+          <button class="sub-btn" data-sub="flashcard">Flashcard lật thẻ</button>
         </div>
+      </div>
+      <div id="content-vocab"></div>
+    </section>
+  </main>
 
-        <div id="shortContainer" class="bento-cards-grid"></div>
-      </section>
+  <footer class="footer">
+    <p>OnHK1Y2 AI Study Hub • Responsive Mobile &amp; PC • Tự động hóa ôn thi từ tài liệu PDF</p>
+  </footer>
 
-      <!-- TAB 3: TỰ LUẬN TRỌNG TÂM -->
-      <section id="view-essay" class="tab-view">
-        <div class="editorial-note-banner">
-          <i class="fas fa-lightbulb"></i>
-          <p>
-            <strong>Chiến thuật ăn điểm tự luận:</strong> Với các môn học bằng tiếng Anh (DTE CS 231, CR 250, CMU-CS 376), hãy trình bày đúng thuật ngữ gốc tiếng Anh (<em>key terms</em>) theo từng gạch đầu dòng Barem trước khi diễn giải chi tiết.
-          </p>
-        </div>
-
-        <div id="essayContainer" class="essay-stack"></div>
-      </section>
-
-      <!-- TAB 4: TỪ ĐIỂN THUẬT NGỮ ANH - VIỆT -->
-      <section id="view-glossary" class="tab-view">
-        <div class="toolbar-card">
-          <div class="toolbar-group grow">
-            <label for="glossarySearchInput" class="toolbar-label">
-              <i class="fas fa-spell-check"></i> Tra cứu thuật ngữ Anh – Việt chuyên ngành
-            </label>
-            <input
-              type="text"
-              id="glossarySearchInput"
-              class="editorial-input"
-              placeholder="Nhập từ tiếng Anh hoặc nghĩa tiếng Việt (VD: Confusion Matrix, Pipelining, Diffie-Hellman...)"
-            />
-          </div>
-
-          <div class="toolbar-group">
-            <label for="glossaryCourseFilter" class="toolbar-label">
-              <i class="fas fa-book"></i> Lọc theo học phần
-            </label>
-            <select id="glossaryCourseFilter" class="editorial-select">
-              <option value="all">Tất cả thuật ngữ (3 môn tiếng Anh)</option>
-              <option value="dtecs231">DTE CS 231 · Asia Community with IT</option>
-              <option value="cr250">CR 250 · Computer Arch & OS</option>
-              <option value="cmucs376">CMU-CS 376 · Network Security & Crypto</option>
-            </select>
-          </div>
-        </div>
-
-        <div id="glossaryContainer" class="bento-cards-grid"></div>
-      </section>
-
-      <!-- TAB 5: CHECKLIST LỘ TRÌNH 15 NGÀY -->
-      <section id="view-roadmap" class="tab-view">
-        <div class="stats-header-bar">
-          <div>
-            <h2 class="section-serif-title">Lộ Trình Chạy Nước Rút 15 Ngày (13/12 – 27/12/2026)</h2>
-            <p class="section-muted">Ưu tiên dứt điểm POS 351 trước 18/12, nối tiếp DTE CS 231 (22/12), CR 250 (24/12) và chốt hạ CMU-CS 376 (27/12).</p>
-          </div>
-          <div class="stat-pill" id="checklistSummaryBadge">
-            <i class="fas fa-check-double"></i> Hoàn thành: 0 / 0 chặng
-          </div>
-        </div>
-
-        <div id="roadmapContainer" class="roadmap-grid"></div>
-      </section>
-
-      <!-- TAB 6: CÔNG CỤ CONFUSION MATRIX & THỐNG KÊ -->
-      <section id="view-tools" class="tab-view">
-        <!-- Confusion Matrix Calculator (DTE CS 231 Part III) -->
-        <div class="quiz-card" style="margin-bottom: 24px;">
-          <span class="quiz-chapter-tag">DTE CS 231 · Part III Interactive Tool</span>
-          <h2 class="section-serif-title" style="margin-bottom: 6px;">Bộ Tính Toán Confusion Matrix & Chỉ Số Đánh Giá Mô Hình</h2>
-          <p class="section-muted" style="margin-bottom: 18px;">
-            Nhập 4 giá trị <strong>TP</strong> (True Positive), <strong>FP</strong> (False Positive), <strong>FN</strong> (False Negative), <strong>TN</strong> (True Negative) để tính nhanh Accuracy, Precision, Recall và F1-Score kèm công thức chi tiết.
-          </p>
-
-          <div class="cm-layout">
-            <div class="cm-inputs-grid">
-              <div class="cm-input-box">
-                <label for="cmTP"><strong>TP</strong> (True Positive)</label>
-                <input type="number" id="cmTP" class="editorial-input" value="80" min="0" />
-              </div>
-              <div class="cm-input-box">
-                <label for="cmFP"><strong>FP</strong> (False Positive - Type I)</label>
-                <input type="number" id="cmFP" class="editorial-input" value="10" min="0" />
-              </div>
-              <div class="cm-input-box">
-                <label for="cmFN"><strong>FN</strong> (False Negative - Type II)</label>
-                <input type="number" id="cmFN" class="editorial-input" value="20" min="0" />
-              </div>
-              <div class="cm-input-box">
-                <label for="cmTN"><strong>TN</strong> (True Negative)</label>
-                <input type="number" id="cmTN" class="editorial-input" value="90" min="0" />
-              </div>
-            </div>
-
-            <div class="cm-results-grid" id="cmResultsBox">
-              <!-- Computed dynamically -->
-            </div>
-          </div>
-        </div>
-
-        <!-- 4-Subject Progress Overview -->
-        <div class="stats-header-bar">
-          <div>
-            <h2 class="section-serif-title">Bảng Tổng Hợp Tiến Độ 4 Học Phần</h2>
-            <p class="section-muted">Toàn bộ tiến độ trắc nghiệm, Barem, tự luận và checklist được lưu tự động trên trình duyệt.</p>
-          </div>
-          <button id="resetProgressBtn" class="btn-danger-outline">
-            <i class="fas fa-trash-can"></i> Đặt lại toàn bộ tiến độ
-          </button>
-        </div>
-
-        <div id="statsContainer" class="stats-bento-layout"></div>
-      </section>
-    </main>
-  </div>
-
-  <script src="data.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
