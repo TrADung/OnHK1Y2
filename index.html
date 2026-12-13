@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>OnHK1Y2 · Cổng Ôn Tập Học Kỳ Editorial</title>
+  <title>OnHK1Y2 · Cổng Ôn Tập 4 Học Phần (Editorial Edition)</title>
 
   <!-- Google Fonts: Editorial Serif + Vietnamese Sans -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -30,7 +30,7 @@
         <span class="brand-title">OnHK1Y2 <em>Editorial</em></span>
       </a>
 
-      <nav class="nav-tabs" aria-label="Chế độ ôn tập">
+      <nav class="nav-tabs" aria-label="Điều hướng chức năng">
         <button class="nav-tab active" data-tab="quiz">
           <i class="fas fa-list-check"></i>
           <span>Trắc nghiệm</span>
@@ -43,9 +43,17 @@
           <i class="fas fa-feather-pointed"></i>
           <span>Tự luận</span>
         </button>
-        <button class="nav-tab" data-tab="stats">
-          <i class="fas fa-chart-pie"></i>
-          <span>Thống kê</span>
+        <button class="nav-tab" data-tab="glossary">
+          <i class="fas fa-book-atlas"></i>
+          <span>Từ điển Anh–Việt</span>
+        </button>
+        <button class="nav-tab" data-tab="roadmap">
+          <i class="fas fa-calendar-check"></i>
+          <span>Checklist 15 ngày</span>
+        </button>
+        <button class="nav-tab" data-tab="tools">
+          <i class="fas fa-calculator"></i>
+          <span>Ma trận & Thống kê</span>
         </button>
       </nav>
 
@@ -58,18 +66,23 @@
   </header>
 
   <div id="top" class="page-shell">
-    <!-- Editorial Masthead & 4-Subject Bento Selector -->
+    <!-- Editorial Masthead & Live Exam Countdown -->
     <section class="editorial-hero">
       <div class="masthead-top">
-        <span class="masthead-kicker">BẢN TIN ÔN THI CUỐI KỲ · TÍCH HỢP 4 HỌC PHẦN</span>
+        <span class="masthead-kicker">CHIẾN DỊCH ÔN THI CUỐI KỲ · 13/12 – 27/12/2026</span>
         <span class="masthead-date" id="semesterProgressSummary">Tiến độ tổng: 0%</span>
       </div>
 
       <div class="masthead-headline">
-        <h1>Không Gian Ôn Luyện Chuyên Sâu</h1>
+        <h1>Cổng Ôn Tập Tổng Hợp 4 Học Phần</h1>
         <p class="masthead-sub">
-          Hệ thống hóa kiến thức trọng tâm, luyện đề trắc nghiệm phản xạ, ghi nhớ từ khóa theo Barem chuẩn và dàn ý tự luận cho toàn bộ 4 môn học kỳ này.
+          Tích hợp ngân hàng câu hỏi song ngữ chuẩn đề thi (POS 351, DTE CS 231, CR 250, CMU-CS 376), từ điển thuật ngữ chuyên ngành Anh – Việt, bộ đếm ngược giờ G, công cụ tính Confusion Matrix và lộ trình chạy nước rút 15 ngày.
         </p>
+      </div>
+
+      <!-- Live Countdown Strip -->
+      <div class="countdown-strip" id="countdownStrip">
+        <!-- Rendered dynamically every second by app.js -->
       </div>
 
       <!-- 4 Subjects Bento Grid -->
@@ -81,19 +94,17 @@
     <!-- Active Course Workspace -->
     <main class="workspace-container">
       <!-- Active Subject Banner -->
-      <div class="active-subject-header" id="activeSubjectBanner">
-        <!-- Rendered dynamically -->
-      </div>
+      <div class="active-subject-header" id="activeSubjectBanner"></div>
 
       <!-- TAB 1: TRẮC NGHIỆM (MCQ) -->
       <section id="view-quiz" class="tab-view active">
         <div class="toolbar-card">
           <div class="toolbar-group">
             <label for="quizChapterFilter" class="toolbar-label">
-              <i class="fas fa-layer-group"></i> Chuyên đề / Chương
+              <i class="fas fa-layer-group"></i> Chuyên đề / Module
             </label>
             <select id="quizChapterFilter" class="editorial-select">
-              <option value="all">Tất cả chương</option>
+              <option value="all">Tất cả chuyên đề</option>
             </select>
           </div>
 
@@ -103,7 +114,7 @@
             </label>
             <select id="quizModeSelect" class="editorial-select">
               <option value="practice">Luyện từng câu (hiện giải thích ngay)</option>
-              <option value="exam">Thi thử ngẫu nhiên (15 phút)</option>
+              <option value="exam">Thi thử tính giờ (20 phút)</option>
             </select>
           </div>
 
@@ -117,7 +128,6 @@
           </div>
         </div>
 
-        <!-- Quiz HUD -->
         <div class="quiz-hud" id="quizHud">
           <div class="hud-item">
             <span class="hud-label">Câu hỏi</span>
@@ -129,18 +139,17 @@
           </div>
           <div class="hud-item" id="hudTimerBox" style="display: none;">
             <span class="hud-label">Thời gian còn lại</span>
-            <strong id="hudTimer" class="timer-text">15:00</strong>
+            <strong id="hudTimer" class="timer-text">20:00</strong>
           </div>
           <div class="hud-shortcuts">
             <span>Phím tắt: <kbd>1</kbd>–<kbd>4</kbd> chọn đáp án · <kbd>←</kbd> <kbd>→</kbd> chuyển câu</span>
           </div>
         </div>
 
-        <!-- Question Stage -->
         <div id="quizContainer" class="quiz-stage"></div>
       </section>
 
-      <!-- TAB 2: TRẢ LỜI NGẮN BAREM (ACTIVE RECALL) -->
+      <!-- TAB 2: TRẢ LỜI NGẮN BAREM -->
       <section id="view-short" class="tab-view">
         <div class="toolbar-card">
           <div class="toolbar-group grow">
@@ -151,7 +160,7 @@
               type="text"
               id="shortSearchInput"
               class="editorial-input"
-              placeholder="Nhập từ khóa định nghĩa, giao thức, quy luật..."
+              placeholder="Tìm khái niệm, công thức, giao thức, từ khóa..."
             />
           </div>
 
@@ -162,8 +171,8 @@
             <select id="shortMasteryFilter" class="editorial-select">
               <option value="all">Tất cả thẻ</option>
               <option value="unrated">Chưa đánh giá</option>
-              <option value="hard">Cần ôn lại (Chưa thuộc)</option>
-              <option value="medium">Nhớ mang máng</option>
+              <option value="hard">Chưa nhớ (Cần ôn lại)</option>
+              <option value="medium">Tạm ổn</option>
               <option value="easy">Đã thuộc lòng</option>
             </select>
           </div>
@@ -177,19 +186,100 @@
         <div class="editorial-note-banner">
           <i class="fas fa-lightbulb"></i>
           <p>
-            <strong>Mẹo trình bày tự luận:</strong> Triển khai đủ các luận điểm in đậm trong Barem chấm điểm trước, sau đó mới mở rộng ví dụ thực tiễn hoặc liên hệ chuyên ngành để tối đa hóa điểm số.
+            <strong>Chiến thuật ăn điểm tự luận:</strong> Với các môn học bằng tiếng Anh (DTE CS 231, CR 250, CMU-CS 376), hãy trình bày đúng thuật ngữ gốc tiếng Anh (<em>key terms</em>) theo từng gạch đầu dòng Barem trước khi diễn giải chi tiết.
           </p>
         </div>
 
         <div id="essayContainer" class="essay-stack"></div>
       </section>
 
-      <!-- TAB 4: THỐNG KÊ & TIẾN ĐỘ 4 MÔN -->
-      <section id="view-stats" class="tab-view">
+      <!-- TAB 4: TỪ ĐIỂN THUẬT NGỮ ANH - VIỆT -->
+      <section id="view-glossary" class="tab-view">
+        <div class="toolbar-card">
+          <div class="toolbar-group grow">
+            <label for="glossarySearchInput" class="toolbar-label">
+              <i class="fas fa-spell-check"></i> Tra cứu thuật ngữ Anh – Việt chuyên ngành
+            </label>
+            <input
+              type="text"
+              id="glossarySearchInput"
+              class="editorial-input"
+              placeholder="Nhập từ tiếng Anh hoặc nghĩa tiếng Việt (VD: Confusion Matrix, Pipelining, Diffie-Hellman...)"
+            />
+          </div>
+
+          <div class="toolbar-group">
+            <label for="glossaryCourseFilter" class="toolbar-label">
+              <i class="fas fa-book"></i> Lọc theo học phần
+            </label>
+            <select id="glossaryCourseFilter" class="editorial-select">
+              <option value="all">Tất cả thuật ngữ (3 môn tiếng Anh)</option>
+              <option value="dtecs231">DTE CS 231 · Asia Community with IT</option>
+              <option value="cr250">CR 250 · Computer Arch & OS</option>
+              <option value="cmucs376">CMU-CS 376 · Network Security & Crypto</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="glossaryContainer" class="bento-cards-grid"></div>
+      </section>
+
+      <!-- TAB 5: CHECKLIST LỘ TRÌNH 15 NGÀY -->
+      <section id="view-roadmap" class="tab-view">
         <div class="stats-header-bar">
           <div>
-            <h2 class="section-serif-title">Bảng Tổng Hợp Tiến Độ Học Kỳ</h2>
-            <p class="section-muted">Dữ liệu được lưu tự động trên trình duyệt cho từng học phần.</p>
+            <h2 class="section-serif-title">Lộ Trình Chạy Nước Rút 15 Ngày (13/12 – 27/12/2026)</h2>
+            <p class="section-muted">Ưu tiên dứt điểm POS 351 trước 18/12, nối tiếp DTE CS 231 (22/12), CR 250 (24/12) và chốt hạ CMU-CS 376 (27/12).</p>
+          </div>
+          <div class="stat-pill" id="checklistSummaryBadge">
+            <i class="fas fa-check-double"></i> Hoàn thành: 0 / 0 chặng
+          </div>
+        </div>
+
+        <div id="roadmapContainer" class="roadmap-grid"></div>
+      </section>
+
+      <!-- TAB 6: CÔNG CỤ CONFUSION MATRIX & THỐNG KÊ -->
+      <section id="view-tools" class="tab-view">
+        <!-- Confusion Matrix Calculator (DTE CS 231 Part III) -->
+        <div class="quiz-card" style="margin-bottom: 24px;">
+          <span class="quiz-chapter-tag">DTE CS 231 · Part III Interactive Tool</span>
+          <h2 class="section-serif-title" style="margin-bottom: 6px;">Bộ Tính Toán Confusion Matrix & Chỉ Số Đánh Giá Mô Hình</h2>
+          <p class="section-muted" style="margin-bottom: 18px;">
+            Nhập 4 giá trị <strong>TP</strong> (True Positive), <strong>FP</strong> (False Positive), <strong>FN</strong> (False Negative), <strong>TN</strong> (True Negative) để tính nhanh Accuracy, Precision, Recall và F1-Score kèm công thức chi tiết.
+          </p>
+
+          <div class="cm-layout">
+            <div class="cm-inputs-grid">
+              <div class="cm-input-box">
+                <label for="cmTP"><strong>TP</strong> (True Positive)</label>
+                <input type="number" id="cmTP" class="editorial-input" value="80" min="0" />
+              </div>
+              <div class="cm-input-box">
+                <label for="cmFP"><strong>FP</strong> (False Positive - Type I)</label>
+                <input type="number" id="cmFP" class="editorial-input" value="10" min="0" />
+              </div>
+              <div class="cm-input-box">
+                <label for="cmFN"><strong>FN</strong> (False Negative - Type II)</label>
+                <input type="number" id="cmFN" class="editorial-input" value="20" min="0" />
+              </div>
+              <div class="cm-input-box">
+                <label for="cmTN"><strong>TN</strong> (True Negative)</label>
+                <input type="number" id="cmTN" class="editorial-input" value="90" min="0" />
+              </div>
+            </div>
+
+            <div class="cm-results-grid" id="cmResultsBox">
+              <!-- Computed dynamically -->
+            </div>
+          </div>
+        </div>
+
+        <!-- 4-Subject Progress Overview -->
+        <div class="stats-header-bar">
+          <div>
+            <h2 class="section-serif-title">Bảng Tổng Hợp Tiến Độ 4 Học Phần</h2>
+            <p class="section-muted">Toàn bộ tiến độ trắc nghiệm, Barem, tự luận và checklist được lưu tự động trên trình duyệt.</p>
           </div>
           <button id="resetProgressBtn" class="btn-danger-outline">
             <i class="fas fa-trash-can"></i> Đặt lại toàn bộ tiến độ
