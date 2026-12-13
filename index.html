@@ -1,130 +1,205 @@
 <!DOCTYPE html>
-<html lang="vi">
+<html lang="vi" data-theme="light">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>OnHK1Y2 — Cổng Ôn Thi Cuối Kỳ HK1 (CS 231 • CR 250 • CMU-CS 376)</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
+  <title>OnHK1Y2 · Cổng Ôn Tập Học Kỳ Editorial</title>
+
+  <!-- Google Fonts: Editorial Serif + Vietnamese Sans -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Cormorant+Garamond:ital,wght@0,600;0,700;1,600&family=Playfair+Display:ital,wght@0,600;0,700;0,800;1,600&display=swap"
+    rel="stylesheet"
+  />
+
+  <!-- FontAwesome 6 -->
+  <link
+    rel="stylesheet"
+    href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css"
+  />
+
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <div class="bg-orb orb-1"></div>
-  <div class="bg-orb orb-2"></div>
-
-  <header class="glass-nav">
+  <!-- Floating Liquid Glass Taskbar -->
+  <header class="glass-navbar">
     <div class="nav-inner">
-      <div class="brand">
-        <div class="brand-icon"><i class="fa-solid fa-shield-halved"></i></div>
-        <div>
-          <h1>OnHK1Y2 <span class="badge-vercel">Vercel Ready</span></h1>
-          <p class="subtitle">Lộ trình &amp; Ngân hàng Ôn thi Cuối kỳ • TrADung</p>
-        </div>
-      </div>
+      <a href="#top" class="brand-mark">
+        <span class="brand-badge">HK1 · Y3</span>
+        <span class="brand-title">OnHK1Y2 <em>Editorial</em></span>
+      </a>
 
-      <nav class="nav-tabs" id="mainNav">
-        <button class="nav-btn active" data-tab="roadmap"><i class="fa-solid fa-calendar-check"></i> Lộ Trình &amp; Lịch Thi</button>
-        <button class="nav-btn" data-tab="cs231"><i class="fa-solid fa-brain"></i> DTE CS 231 <span class="pill">50+5</span></button>
-        <button class="nav-btn" data-tab="cr250"><i class="fa-solid fa-microchip"></i> CR 250 <span class="pill">179+52</span></button>
-        <button class="nav-btn" data-tab="cs376"><i class="fa-solid fa-lock"></i> CMU-CS 376 <span class="pill">98+24</span></button>
-        <button class="nav-btn" data-tab="vocab"><i class="fa-solid fa-language"></i> Từ Vựng Anh–Việt</button>
+      <nav class="nav-tabs" aria-label="Chế độ ôn tập">
+        <button class="nav-tab active" data-tab="quiz">
+          <i class="fas fa-list-check"></i>
+          <span>Trắc nghiệm</span>
+        </button>
+        <button class="nav-tab" data-tab="short">
+          <i class="fas fa-bolt"></i>
+          <span>Barem ngắn</span>
+        </button>
+        <button class="nav-tab" data-tab="essay">
+          <i class="fas fa-feather-pointed"></i>
+          <span>Tự luận</span>
+        </button>
+        <button class="nav-tab" data-tab="stats">
+          <i class="fas fa-chart-pie"></i>
+          <span>Thống kê</span>
+        </button>
       </nav>
+
+      <div class="nav-actions">
+        <button id="themeToggle" class="icon-btn" title="Chuyển giao diện Sáng / Tối" aria-label="Đổi giao diện">
+          <i class="fas fa-moon"></i>
+        </button>
+      </div>
     </div>
   </header>
 
-  <main class="container">
-    <!-- EXAM COUNTDOWN BAR -->
-    <section class="exam-strip" id="examStrip"></section>
-
-    <!-- TAB 1: ROADMAP -->
-    <section class="tab-panel active" id="tab-roadmap">
-      <div class="panel-header">
-        <div>
-          <h2><i class="fa-solid fa-route"></i> Lộ Trình Ôn Tập Chi Tiết Từng Ngày &amp; Khung Giờ (13/12 – 27/12/2026)</h2>
-          <p class="muted">Đã trừ lịch thi <strong>POS 351 AI (18:00 ngày 18/12)</strong> và tối ưu khung giờ buổi tối linh hoạt. Tiến độ tự động lưu trên trình duyệt.</p>
-        </div>
-        <div class="roadmap-stats" id="roadmapStats"></div>
+  <div id="top" class="page-shell">
+    <!-- Editorial Masthead & 4-Subject Bento Selector -->
+    <section class="editorial-hero">
+      <div class="masthead-top">
+        <span class="masthead-kicker">BẢN TIN ÔN THI CUỐI KỲ · TÍCH HỢP 4 HỌC PHẦN</span>
+        <span class="masthead-date" id="semesterProgressSummary">Tiến độ tổng: 0%</span>
       </div>
 
-      <div class="filter-bar">
-        <button class="chip active" data-day-filter="ALL">Tất cả 15 ngày</button>
-        <button class="chip" data-day-filter="DTE CS 231">Lọc DTE CS 231</button>
-        <button class="chip" data-day-filter="CR 250">Lọc CR 250</button>
-        <button class="chip" data-day-filter="CMU-CS 376">Lọc CMU-CS 376</button>
-        <button class="chip danger-chip" id="resetRoadmapBtn"><i class="fa-solid fa-rotate-left"></i> Đặt lại tiến độ</button>
+      <div class="masthead-headline">
+        <h1>Không Gian Ôn Luyện Chuyên Sâu</h1>
+        <p class="masthead-sub">
+          Hệ thống hóa kiến thức trọng tâm, luyện đề trắc nghiệm phản xạ, ghi nhớ từ khóa theo Barem chuẩn và dàn ý tự luận cho toàn bộ 4 môn học kỳ này.
+        </p>
       </div>
 
-      <div class="roadmap-grid" id="roadmapGrid"></div>
+      <!-- 4 Subjects Bento Grid -->
+      <div class="subject-bento-grid" id="subjectGrid">
+        <!-- Rendered dynamically by app.js -->
+      </div>
     </section>
 
-    <!-- TAB 2: DTE CS 231 -->
-    <section class="tab-panel" id="tab-cs231">
-      <div class="panel-header">
-        <div>
-          <h2><i class="fa-solid fa-brain"></i> DTE CS 231 — Asia Community with IT</h2>
-          <p class="muted">Thi lúc <strong>18:00 Thứ Ba, 22/12/2026 tại 254 NVL</strong> • Closed-book (40 MCQs + 5 Computational Questions)</p>
-        </div>
-        <div class="sub-tabs" id="subtabs-cs231">
-          <button class="sub-btn active" data-sub="mcq">Trắc nghiệm (50 câu)</button>
-          <button class="sub-btn" data-sub="comp">Tính toán Confusion Matrix (5 bài + Máy tính)</button>
-        </div>
+    <!-- Active Course Workspace -->
+    <main class="workspace-container">
+      <!-- Active Subject Banner -->
+      <div class="active-subject-header" id="activeSubjectBanner">
+        <!-- Rendered dynamically -->
       </div>
-      <div id="content-cs231"></div>
-    </section>
 
-    <!-- TAB 3: CR 250 -->
-    <section class="tab-panel" id="tab-cr250">
-      <div class="panel-header">
-        <div>
-          <h2><i class="fa-solid fa-microchip"></i> CR 250 — Kiến Trúc Máy Tính &amp; Hệ Điều Hành</h2>
-          <p class="muted">Thi lúc <strong>15:30 Thứ Năm, 24/12/2026 tại 254 NVL</strong> • 179 Trắc nghiệm + 41 Câu ngắn + 11 Bài Tự luận</p>
-        </div>
-        <div class="sub-tabs" id="subtabs-cr250">
-          <button class="sub-btn active" data-sub="mcq">Trắc nghiệm (179 câu)</button>
-          <button class="sub-btn" data-sub="short">Câu hỏi ngắn (41 thẻ)</button>
-          <button class="sub-btn" data-sub="essay">Tự luận &amp; Thuật toán (11 bài)</button>
-        </div>
-      </div>
-      <div id="content-cr250"></div>
-    </section>
+      <!-- TAB 1: TRẮC NGHIỆM (MCQ) -->
+      <section id="view-quiz" class="tab-view active">
+        <div class="toolbar-card">
+          <div class="toolbar-group">
+            <label for="quizChapterFilter" class="toolbar-label">
+              <i class="fas fa-layer-group"></i> Chuyên đề / Chương
+            </label>
+            <select id="quizChapterFilter" class="editorial-select">
+              <option value="all">Tất cả chương</option>
+            </select>
+          </div>
 
-    <!-- TAB 4: CMU-CS 376 -->
-    <section class="tab-panel" id="tab-cs376">
-      <div class="panel-header">
-        <div>
-          <h2><i class="fa-solid fa-lock"></i> CMU-CS 376 — An Toàn Mạng &amp; Mật Mã Học</h2>
-          <p class="muted">Thi lúc <strong>07:30 Chủ Nhật, 27/12/2026 tại Tòa E - HK</strong> • 98 Trắc nghiệm + 20 Short Answers + 4 Essays</p>
-        </div>
-        <div class="sub-tabs" id="subtabs-cs376">
-          <button class="sub-btn active" data-sub="mcq">Trắc nghiệm (98 câu)</button>
-          <button class="sub-btn" data-sub="short">Short Answers (20 thẻ)</button>
-          <button class="sub-btn" data-sub="essay">Tự luận Essay (4 bài)</button>
-        </div>
-      </div>
-      <div id="content-cs376"></div>
-    </section>
+          <div class="toolbar-group">
+            <label for="quizModeSelect" class="toolbar-label">
+              <i class="fas fa-stopwatch"></i> Chế độ làm bài
+            </label>
+            <select id="quizModeSelect" class="editorial-select">
+              <option value="practice">Luyện từng câu (hiện giải thích ngay)</option>
+              <option value="exam">Thi thử ngẫu nhiên (15 phút)</option>
+            </select>
+          </div>
 
-    <!-- TAB 5: ENGLISH VOCABULARY -->
-    <section class="tab-panel" id="tab-vocab">
-      <div class="panel-header">
-        <div>
-          <h2><i class="fa-solid fa-language"></i> Bảng Từ Vựng &amp; Từ Khóa Tiếng Anh Chuyên Ngành</h2>
-          <p class="muted">Tổng hợp từ khóa cốt lõi và bẫy đề thi cho 2 môn thi bằng tiếng Anh: <strong>DTE CS 231</strong> và <strong>CMU-CS 376</strong>.</p>
+          <div class="toolbar-actions">
+            <button id="wrongOnlyBtn" class="btn-outline" title="Lọc các câu đã làm sai">
+              <i class="fas fa-rotate-left"></i> Ôn câu sai (<span id="wrongCountBadge">0</span>)
+            </button>
+            <button id="shuffleQuizBtn" class="btn-primary">
+              <i class="fas fa-shuffle"></i> Trộn đề mới
+            </button>
+          </div>
         </div>
-        <div class="sub-tabs" id="subtabs-vocab">
-          <button class="sub-btn active" data-sub="table">Bảng tra cứu từ vựng</button>
-          <button class="sub-btn" data-sub="flashcard">Chế độ Flashcard lật thẻ</button>
-        </div>
-      </div>
-      <div id="content-vocab"></div>
-    </section>
-  </main>
 
-  <footer class="footer">
-    <p>OnHK1Y2 Study Hub • Thiết kế tối ưu cho kỳ thi HK1 Năm 2 • Push trực tiếp lên <code>github.com/TrADung/OnHK1Y2</code> &amp; Deploy Vercel</p>
-  </footer>
+        <!-- Quiz HUD -->
+        <div class="quiz-hud" id="quizHud">
+          <div class="hud-item">
+            <span class="hud-label">Câu hỏi</span>
+            <strong id="hudQuestionIndex">1 / 1</strong>
+          </div>
+          <div class="hud-item">
+            <span class="hud-label">Đúng / Đã làm</span>
+            <strong id="hudScore">0 / 0</strong>
+          </div>
+          <div class="hud-item" id="hudTimerBox" style="display: none;">
+            <span class="hud-label">Thời gian còn lại</span>
+            <strong id="hudTimer" class="timer-text">15:00</strong>
+          </div>
+          <div class="hud-shortcuts">
+            <span>Phím tắt: <kbd>1</kbd>–<kbd>4</kbd> chọn đáp án · <kbd>←</kbd> <kbd>→</kbd> chuyển câu</span>
+          </div>
+        </div>
+
+        <!-- Question Stage -->
+        <div id="quizContainer" class="quiz-stage"></div>
+      </section>
+
+      <!-- TAB 2: TRẢ LỜI NGẮN BAREM (ACTIVE RECALL) -->
+      <section id="view-short" class="tab-view">
+        <div class="toolbar-card">
+          <div class="toolbar-group grow">
+            <label for="shortSearchInput" class="toolbar-label">
+              <i class="fas fa-magnifying-glass"></i> Tìm kiếm câu hỏi hoặc từ khóa Barem
+            </label>
+            <input
+              type="text"
+              id="shortSearchInput"
+              class="editorial-input"
+              placeholder="Nhập từ khóa định nghĩa, giao thức, quy luật..."
+            />
+          </div>
+
+          <div class="toolbar-group">
+            <label for="shortMasteryFilter" class="toolbar-label">
+              <i class="fas fa-filter"></i> Mức độ ghi nhớ
+            </label>
+            <select id="shortMasteryFilter" class="editorial-select">
+              <option value="all">Tất cả thẻ</option>
+              <option value="unrated">Chưa đánh giá</option>
+              <option value="hard">Cần ôn lại (Chưa thuộc)</option>
+              <option value="medium">Nhớ mang máng</option>
+              <option value="easy">Đã thuộc lòng</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="shortContainer" class="bento-cards-grid"></div>
+      </section>
+
+      <!-- TAB 3: TỰ LUẬN TRỌNG TÂM -->
+      <section id="view-essay" class="tab-view">
+        <div class="editorial-note-banner">
+          <i class="fas fa-lightbulb"></i>
+          <p>
+            <strong>Mẹo trình bày tự luận:</strong> Triển khai đủ các luận điểm in đậm trong Barem chấm điểm trước, sau đó mới mở rộng ví dụ thực tiễn hoặc liên hệ chuyên ngành để tối đa hóa điểm số.
+          </p>
+        </div>
+
+        <div id="essayContainer" class="essay-stack"></div>
+      </section>
+
+      <!-- TAB 4: THỐNG KÊ & TIẾN ĐỘ 4 MÔN -->
+      <section id="view-stats" class="tab-view">
+        <div class="stats-header-bar">
+          <div>
+            <h2 class="section-serif-title">Bảng Tổng Hợp Tiến Độ Học Kỳ</h2>
+            <p class="section-muted">Dữ liệu được lưu tự động trên trình duyệt cho từng học phần.</p>
+          </div>
+          <button id="resetProgressBtn" class="btn-danger-outline">
+            <i class="fas fa-trash-can"></i> Đặt lại toàn bộ tiến độ
+          </button>
+        </div>
+
+        <div id="statsContainer" class="stats-bento-layout"></div>
+      </section>
+    </main>
+  </div>
 
   <script src="data.js"></script>
   <script src="app.js"></script>
