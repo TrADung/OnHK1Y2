@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OnHK1Y2 — Cổng Ôn Thi Cuối Kỳ HK1 (CS 231 • CR 250 • CMU-CS 376)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="bg-orb orb-1"></div>
+  <div class="bg-orb orb-2"></div>
+
+  <header class="glass-nav">
+    <div class="nav-inner">
+      <div class="brand">
+        <div class="brand-icon"><i class="fa-solid fa-shield-halved"></i></div>
+        <div>
+          <h1>OnHK1Y2 <span class="badge-vercel">Vercel Ready</span></h1>
+          <p class="subtitle">Lộ trình &amp; Ngân hàng Ôn thi Cuối kỳ • TrADung</p>
+        </div>
+      </div>
+
+      <nav class="nav-tabs" id="mainNav">
+        <button class="nav-btn active" data-tab="roadmap"><i class="fa-solid fa-calendar-check"></i> Lộ Trình &amp; Lịch Thi</button>
+        <button class="nav-btn" data-tab="cs231"><i class="fa-solid fa-brain"></i> DTE CS 231 <span class="pill">50+5</span></button>
+        <button class="nav-btn" data-tab="cr250"><i class="fa-solid fa-microchip"></i> CR 250 <span class="pill">179+52</span></button>
+        <button class="nav-btn" data-tab="cs376"><i class="fa-solid fa-lock"></i> CMU-CS 376 <span class="pill">98+24</span></button>
+        <button class="nav-btn" data-tab="vocab"><i class="fa-solid fa-language"></i> Từ Vựng Anh–Việt</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- EXAM COUNTDOWN BAR -->
+    <section class="exam-strip" id="examStrip"></section>
+
+    <!-- TAB 1: ROADMAP -->
+    <section class="tab-panel active" id="tab-roadmap">
+      <div class="panel-header">
+        <div>
+          <h2><i class="fa-solid fa-route"></i> Lộ Trình Ôn Tập Chi Tiết Từng Ngày &amp; Khung Giờ (13/12 – 27/12/2026)</h2>
+          <p class="muted">Đã trừ lịch thi <strong>POS 351 AI (18:00 ngày 18/12)</strong> và tối ưu khung giờ buổi tối linh hoạt. Tiến độ tự động lưu trên trình duyệt.</p>
+        </div>
+        <div class="roadmap-stats" id="roadmapStats"></div>
+      </div>
+
+      <div class="filter-bar">
+        <button class="chip active" data-day-filter="ALL">Tất cả 15 ngày</button>
+        <button class="chip" data-day-filter="DTE CS 231">Lọc DTE CS 231</button>
+        <button class="chip" data-day-filter="CR 250">Lọc CR 250</button>
+        <button class="chip" data-day-filter="CMU-CS 376">Lọc CMU-CS 376</button>
+        <button class="chip danger-chip" id="resetRoadmapBtn"><i class="fa-solid fa-rotate-left"></i> Đặt lại tiến độ</button>
+      </div>
+
+      <div class="roadmap-grid" id="roadmapGrid"></div>
+    </section>
+
+    <!-- TAB 2: DTE CS 231 -->
+    <section class="tab-panel" id="tab-cs231">
+      <div class="panel-header">
+        <div>
+          <h2><i class="fa-solid fa-brain"></i> DTE CS 231 — Asia Community with IT</h2>
+          <p class="muted">Thi lúc <strong>18:00 Thứ Ba, 22/12/2026 tại 254 NVL</strong> • Closed-book (40 MCQs + 5 Computational Questions)</p>
+        </div>
+        <div class="sub-tabs" id="subtabs-cs231">
+          <button class="sub-btn active" data-sub="mcq">Trắc nghiệm (50 câu)</button>
+          <button class="sub-btn" data-sub="comp">Tính toán Confusion Matrix (5 bài + Máy tính)</button>
+        </div>
+      </div>
+      <div id="content-cs231"></div>
+    </section>
+
+    <!-- TAB 3: CR 250 -->
+    <section class="tab-panel" id="tab-cr250">
+      <div class="panel-header">
+        <div>
+          <h2><i class="fa-solid fa-microchip"></i> CR 250 — Kiến Trúc Máy Tính &amp; Hệ Điều Hành</h2>
+          <p class="muted">Thi lúc <strong>15:30 Thứ Năm, 24/12/2026 tại 254 NVL</strong> • 179 Trắc nghiệm + 41 Câu ngắn + 11 Bài Tự luận</p>
+        </div>
+        <div class="sub-tabs" id="subtabs-cr250">
+          <button class="sub-btn active" data-sub="mcq">Trắc nghiệm (179 câu)</button>
+          <button class="sub-btn" data-sub="short">Câu hỏi ngắn (41 thẻ)</button>
+          <button class="sub-btn" data-sub="essay">Tự luận &amp; Thuật toán (11 bài)</button>
+        </div>
+      </div>
+      <div id="content-cr250"></div>
+    </section>
+
+    <!-- TAB 4: CMU-CS 376 -->
+    <section class="tab-panel" id="tab-cs376">
+      <div class="panel-header">
+        <div>
+          <h2><i class="fa-solid fa-lock"></i> CMU-CS 376 — An Toàn Mạng &amp; Mật Mã Học</h2>
+          <p class="muted">Thi lúc <strong>07:30 Chủ Nhật, 27/12/2026 tại Tòa E - HK</strong> • 98 Trắc nghiệm + 20 Short Answers + 4 Essays</p>
+        </div>
+        <div class="sub-tabs" id="subtabs-cs376">
+          <button class="sub-btn active" data-sub="mcq">Trắc nghiệm (98 câu)</button>
+          <button class="sub-btn" data-sub="short">Short Answers (20 thẻ)</button>
+          <button class="sub-btn" data-sub="essay">Tự luận Essay (4 bài)</button>
+        </div>
+      </div>
+      <div id="content-cs376"></div>
+    </section>
+
+    <!-- TAB 5: ENGLISH VOCABULARY -->
+    <section class="tab-panel" id="tab-vocab">
+      <div class="panel-header">
+        <div>
+          <h2><i class="fa-solid fa-language"></i> Bảng Từ Vựng &amp; Từ Khóa Tiếng Anh Chuyên Ngành</h2>
+          <p class="muted">Tổng hợp từ khóa cốt lõi và bẫy đề thi cho 2 môn thi bằng tiếng Anh: <strong>DTE CS 231</strong> và <strong>CMU-CS 376</strong>.</p>
+        </div>
+        <div class="sub-tabs" id="subtabs-vocab">
+          <button class="sub-btn active" data-sub="table">Bảng tra cứu từ vựng</button>
+          <button class="sub-btn" data-sub="flashcard">Chế độ Flashcard lật thẻ</button>
+        </div>
+      </div>
+      <div id="content-vocab"></div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p>OnHK1Y2 Study Hub • Thiết kế tối ưu cho kỳ thi HK1 Năm 2 • Push trực tiếp lên <code>github.com/TrADung/OnHK1Y2</code> &amp; Deploy Vercel</p>
+  </footer>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
